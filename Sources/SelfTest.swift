@@ -9,11 +9,15 @@ enum SelfTest {
     static func logic() -> Bool {
         var ok = true
         func check(_ n: String, _ b: Bool, _ note: String = "") { print(b ? "PASS" : "FAIL", n, note); ok = ok && b }
+        check("default locate delay is 0.6 seconds", Model.defaultLocateDelay == 0.6)
         func run(_ secs: Double, _ f: Follower, _ g: (Double, Int) -> MouseSample) -> Set<Act> { var s = Set<Act>(); for i in 0..<Int(secs * 60) { f.step(1 / 60, g(Double(i) / 60, i)); s.insert(f.anim.act) }; return s }
         func peakLocate(_ secs: Double, _ f: Follower, _ g: (Double, Int) -> MouseSample) -> CGFloat {
             var peak: CGFloat = 1
             for i in 0..<Int(secs * 60) { f.step(1 / 60, g(Double(i) / 60, i)); peak = max(peak, f.locateScale) }
             return peak
+        }
+        func traceLocate(_ secs: Double, _ f: Follower, _ g: (Double, Int) -> MouseSample) -> [CGFloat] {
+            (0..<Int(secs * 60)).map { i in f.step(1 / 60, g(Double(i) / 60, i)); return f.locateScale }
         }
         func at(_ x: CGFloat, _ y: CGFloat) -> MouseSample { var m = MouseSample(); m.p = CGPoint(x: x, y: y); return m }
         func fresh() -> Follower { let f = Follower(); f.size = 0.72; f.jump(to: CGPoint(x: 500, y: 500)); _ = run(1.5, f) { _, _ in at(500, 500) }; return f }
@@ -457,9 +461,63 @@ enum SelfTest {
         f = fresh(); let hardLocate = peakLocate(1.6, f) { t, _ in at(500 + 150 * CGFloat(sin(t * 2 * .pi * 4)), 500) }; check("hard shake magnifies", hardLocate > 1.05 && hardLocate <= 2.05, "peak \(hardLocate)")
         f = fresh(); _ = peakLocate(1.2, f) { t, _ in at(500 + 150 * t, 500) }; check("straight movement does not magnify", f.locateScale < 1.05, "scale \(f.locateScale)")
         f = fresh(); _ = peakLocate(1.6, f) { t, _ in at(500 + 150 * CGFloat(sin(t * 2 * .pi * 4)), 500) }; _ = run(1.5, f) { _, _ in at(500, 500) }; check("magnification settles", f.locateScale < 1.02, "scale \(f.locateScale)")
+        f = fresh(); let circleLocate = traceLocate(3, f) { t, _ in at(500 + 120 * CGFloat(cos(t * 4 * .pi)), 500 + 120 * CGFloat(sin(t * 4 * .pi))) }; check("circular shake holds magnification", (circleLocate.suffix(60).min() ?? 0) > 1.85, "min \(circleLocate.suffix(60).min() ?? 0)")
+        f = fresh(); let slowCircleLocate = traceLocate(3, f) { t, _ in at(500 + 120 * CGFloat(cos(t * 3 * .pi)), 500 + 120 * CGFloat(sin(t * 3 * .pi))) }; check("slow circular shake holds magnification", (slowCircleLocate.suffix(60).min() ?? 0) > 1.7, "min \(slowCircleLocate.suffix(60).min() ?? 0)")
+        f = fresh(); let mediumLocate = traceLocate(3, f) { t, _ in at(500 + 150 * CGFloat(sin(t * 2 * .pi * 2.5)), 500) }; check("medium back and forth holds magnification", (mediumLocate.suffix(60).min() ?? 0) > 1.85, "min \(mediumLocate.suffix(60).min() ?? 0)")
+        f = fresh(); let verticalLocate = traceLocate(3, f) { t, _ in at(500, 500 + 150 * CGFloat(sin(t * 2 * .pi * 4))) }; check("vertical shake holds magnification", (verticalLocate.suffix(60).min() ?? 0) > 1.85, "min \(verticalLocate.suffix(60).min() ?? 0)")
+        f = fresh(); let irregularLocate = traceLocate(3, f) { t, _ in at(500 + 120 * CGFloat(sin(t * 2 * .pi * 3.3)) + 40 * CGFloat(sin(t * 2 * .pi * 8.1 + 0.7)), 500 + 90 * CGFloat(sin(t * 2 * .pi * 5.9 + 2.1))) }; check("irregular shake holds magnification", (irregularLocate.suffix(60).min() ?? 0) > 1.85, "min \(irregularLocate.suffix(60).min() ?? 0)")
+        f = fresh(); let fastSweep = traceLocate(1.2, f) { t, _ in at(500 + 1000 * t, 500) }; check("fast straight movement magnifies", (fastSweep.max() ?? 1) > 1.5, "peak \(fastSweep.max() ?? 1)")
+        f = fresh(); let vigorousLocate = traceLocate(3, f) { t, _ in at(500 + 250 * CGFloat(sin(t * 2 * .pi * 4)), 500) }; check("vigorous shake survives high speed", (vigorousLocate.suffix(60).min() ?? 0) > 1.85, "min \(vigorousLocate.suffix(60).min() ?? 0)")
+        f = fresh(); f.locateDelay = 0.3
+        let earlyFast = traceLocate(0.24, f) { t, _ in at(500 + 900 * t, 500) }
+        check("fast motion waits for locate delay", (earlyFast.max() ?? 1) < 1.05, "peak \(earlyFast.max() ?? 1)")
+        let afterDelay = traceLocate(0.20, f) { t, _ in at(500 + 900 * (0.24 + t), 500) }
+        check("locate delay then magnifies", (afterDelay.max() ?? 1) > 1.05, "peak \(afterDelay.max() ?? 1)")
+        f = fresh(); f.locateDelay = 0.8
+        _ = traceLocate(0.35, f) { t, _ in at(500 + 900 * t, 500) }
+        check("custom locate delay is respected", f.locateScale < 1.05, "scale \(f.locateScale)")
+        f = fresh(); var sampledFastPeak: CGFloat = 1
+        for i in 0..<24 {
+            f.step(0.035, at(i.isMultiple(of: 2) ? 760 : 1040, 500))
+            sampledFastPeak = max(sampledFastPeak, f.locateScale)
+        }
+        check("fast sampled shake magnifies", sampledFastPeak > 1.5, "peak \(sampledFastPeak)")
+        f = fresh(); var activeFast: [CGFloat] = []
+        for i in 0..<24 {
+            f.step(0.035, at(i.isMultiple(of: 2) ? 760 : 1040, 500))
+            activeFast.append(f.locateScale)
+        }
+        f.step(0.035, at(500, 500))
+        f.step(0.035, at(1100, 500))
+        check("active locate survives a large sample", f.locateScale > (activeFast.suffix(6).min() ?? 1) * 0.7, "scale \(f.locateScale)")
+        f = fresh(); var eventBacked: [CGFloat] = []
+        for i in 0..<120 {
+            var m = at(500, 500); m.motionDistance = 80; m.motionEvents = 4
+            if i % 30 >= 18 && i % 30 < 21 { m.motionDistance = 0; m.motionEvents = 0 }
+            f.step(1 / 60, m); eventBacked.append(f.locateScale)
+        }
+        check("event path keeps magnification through missed frames", (eventBacked.suffix(60).min() ?? 0) > 1.7, "min \(eventBacked.suffix(60).min() ?? 0)")
+        f = fresh(); let flick = traceLocate(0.8, f) { t, _ in at(t < 0.3 ? 500 + 1000 * t : t < 0.6 ? 800 - 1000 * (t - 0.3) : 500, 500) }; check("quick flick magnifies", (flick.max() ?? 1) > 1.5, "peak \(flick.max() ?? 1)")
+        f = fresh(); let inMotionJump = traceLocate(1.2, f) { t, _ in
+            if t < 0.6 { return at(500 + 900 * t, 500) }
+            return at(1040 + 900 * (t - 0.6), 500)
+        }; check("in-motion straight jump magnifies", (inMotionJump.max() ?? 1) > 1.5, "peak \(inMotionJump.max() ?? 1)")
+        let curvedRadius = CGFloat(1000 * 0.15 / Double.pi)
+        f = fresh(); f.locateDelay = 0.3; let curvedFlick = traceLocate(0.8, f) { t, _ in
+            if t < 0.3 { return at(500 + 1000 * t, 500) }
+            if t < 0.45 {
+                let a = Double.pi * (t - 0.3) / 0.15
+                return at(800 + curvedRadius * CGFloat(sin(a)), 500 + curvedRadius * CGFloat(1 - cos(a)))
+            }
+            return at(800, 500 + 2 * curvedRadius)
+        }; check("single curved reversal magnifies", (curvedFlick.max() ?? 1) > 1.5, "peak \(curvedFlick.max() ?? 1)")
         f = fresh(); let dragLocate = peakLocate(1.6, f) { t, _ in var m = at(500 + 150 * CGFloat(sin(t * 2 * .pi * 4)), 500); m.left = true; return m }; check("held drag does not magnify", dragLocate < 1.05, "peak \(dragLocate)")
         f = fresh(); let menuLocate = peakLocate(1.6, f) { t, _ in var m = at(500 + 150 * CGFloat(sin(t * 2 * .pi * 4)), 500); m.small = true; return m }; check("menu does not magnify", menuLocate < 1.05, "peak \(menuLocate)")
-        f = fresh(); _ = run(1 / 60, f) { _, _ in at(900, 500) }; _ = run(1 / 60, f) { _, _ in at(500, 500) }; _ = run(1 / 60, f) { _, _ in at(900, 500) }; check("large pointer jumps do not magnify", f.locateScale < 1.05, "scale \(f.locateScale)")
+        f = fresh(); for x in [900.0, 500, 900] {
+            _ = run(0.22, f) { _, _ in at(x, 500) }
+            _ = run(0.22, f) { _, _ in at(x, 500) }
+        }
+        check("paused pointer jumps do not magnify", f.locateScale < 1.05, "scale \(f.locateScale)")
         let pointer = CGPoint(x: 500, y: 500), pawOffset = CGPoint(x: 24, y: -1), baseScale: CGFloat = 0.72, locate: CGFloat = 1.8
         let rigOrigin = CGPoint(x: CGFloat(originU.x), y: CGFloat(originU.y)), windowOrigin = catOverlayOrigin(position: CGPoint(x: pointer.x - pawOffset.x, y: pointer.y - pawOffset.y), pointer: pointer, pawOffset: pawOffset, rigOrigin: rigOrigin, baseScale: baseScale, locateScale: locate)
         let anchor = CGPoint(x: rigOrigin.x * baseScale + pawOffset.x, y: rigOrigin.y * baseScale + pawOffset.y)
@@ -582,6 +640,11 @@ enum SelfTest {
             let kept = q.current.voice; q.choose("soft"); check("another meow does not forget it", q.current.voice == "soft" && q.current.recording == kept); q.choose(kept)
             check("a file that is no sound is refused", (try? q.useMeow(Bundle.main.url(forResource: "en", withExtension: "json", subdirectory: "Languages")!)) == nil && q.current.voice == kept)
             q.remove(q.current); q.save(); (q.sounds, q.soundVolume) = was
+            let q = Model(), was = (q.sounds, q.soundVolume, q.locateDelay); q.sounds = false; q.soundVolume = 0.3; q.locateDelay = 0.55
+            check("sound settings are remembered", { let r = Model(); return !r.sounds && r.soundVolume == 0.3 }()); q.sounds = was.0; q.soundVolume = was.1
+            check("locate delay is remembered", Model().locateDelay == 0.55)
+            q.locateDelay = Model.defaultLocateDelay
+            check("locate delay restores its default", Model().locateDelay == Model.defaultLocateDelay)
             let a = Model(); a.selected = "marmalade"; a.edit { $0.fur = "3366FF" }; a.edit { $0.name = "Blue" }
             check("editing a built-in makes one copy", a.custom.count == 1 && a.current.name == "Blue" && Style.builtins[1].fur == "F08C2E")
             a.save(); let b = Model(); check("custom style survives a restart", b.custom == a.custom && b.current == a.current)

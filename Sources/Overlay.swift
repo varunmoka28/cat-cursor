@@ -110,6 +110,7 @@ final class Overlay: NSObject {
         let c = Calendar.current.dateComponents([.year, .month, .day, .hour], from: Date())
         hour = c.hour ?? 12; day = (c.year ?? 0) * 10000 + (c.month ?? 0) * 100 + (c.day ?? 0)
     }
+    private var motionDistance: CGFloat = 0, motionEvents = 0, lastMotionPoint: CGPoint?
     private var arrowSig = "", glyphSig = ""
     let yarn = Yarn(), power = PowerLayer()
     private var breaks = BreakTimer(), visit: Visit?, greet = false, greeting = 0.0, typedLast = false, realP = CGPoint.zero
@@ -145,6 +146,9 @@ final class Overlay: NSObject {
         let onScroll: (NSEvent) -> Void = { [weak self] e in self?.scroll += e.scrollingDeltaY == 0 ? e.scrollingDeltaX : e.scrollingDeltaY }
         if let g = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel, handler: onScroll) { monitors.append(g) }
         if let l = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { onScroll($0); return $0 }) { monitors.append(l) }
+        let onMove: (NSEvent) -> Void = { [weak self] e in self?.recordMouseMove(e) }
+        if let g = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: onMove) { monitors.append(g) }
+        if let l = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved, handler: { onMove($0); return $0 }) { monitors.append(l) }
         let nc = NSWorkspace.shared.notificationCenter
         observers = [nc.addObserver(forName: NSWorkspace.willLaunchApplicationNotification, object: nil, queue: .main) { [weak self] _ in self?.busyUntil = CACurrentMediaTime() + 12 },
                      nc.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] _ in self?.busyUntil = min(self?.busyUntil ?? 0, CACurrentMediaTime() + 0.8) }]
@@ -161,6 +165,7 @@ final class Overlay: NSObject {
         running = false; visit = nil; follower.anim.hush(); link?.invalidate(); link = nil
         monitors.forEach(NSEvent.removeMonitor); monitors = []
         observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver); observers = []
+        motionDistance = 0; motionEvents = 0; lastMotionPoint = nil
         win.orderOut(nil); dotWin.orderOut(nil); power.hide(); yarn.remove(); SystemPointer.show()
     }
     /// Walks to a corner, stretches and says it is time to move. The arrow comes back meanwhile, so you can go on working.
@@ -210,6 +215,8 @@ final class Overlay: NSObject {
 
     private func sample() -> MouseSample {
         var m = MouseSample(); m.p = NSEvent.mouseLocation
+        m.motionDistance = motionDistance; m.motionEvents = motionEvents
+        motionDistance = 0; motionEvents = 0
         let b = NSEvent.pressedMouseButtons; m.left = b & 1 != 0; m.right = b & 2 != 0; m.other = b & 4 != 0
         let c = readCounts()
         m.leftClicks = Int(c[0] &- counts[0]); m.rightClicks = Int(c[1] &- counts[1]); m.otherClicks = Int(c[2] &- counts[2]); counts = c
@@ -228,6 +235,13 @@ final class Overlay: NSObject {
     /// Napping costs next to nothing: drop the frame rate when little is happening. Extra acts are short and need every frame.
     static func rate(_ act: Act, idle: Double, still: Bool) -> Float {
         act == .sleep && idle > 45 ? 15 : (idle > 1.5 && still && act != .play && !act.extra ? 30 : 60)
+    private func recordMouseMove(_ e: NSEvent) {
+        guard let p = e.cgEvent?.location else { return }
+        if let previous = lastMotionPoint {
+            motionDistance += hypot(p.x - previous.x, p.y - previous.y)
+        }
+        lastMotionPoint = p
+        motionEvents += 1
     }
 
     /// Things that only need checking a few times a second.
@@ -270,6 +284,7 @@ final class Overlay: NSObject {
         if model.hidePointer, script == nil, visit == nil { if tick % 6 == 0 { SystemPointer.hide() } } else { SystemPointer.show() }
         let k = CGFloat(model.size) / 100
         follower.size = k; follower.allowSleep = model.naps && visit == nil; follower.toy = visit == nil ? model.toy : .none; follower.mutedMotions = model.mutedMotions
+        follower.locateDelay = model.locateDelay
         let wasP = follower.pos
         let morning = follower.morningDay
         follower.step(dt, m)

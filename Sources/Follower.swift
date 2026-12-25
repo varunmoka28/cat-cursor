@@ -5,6 +5,8 @@ struct MouseSample {
     var p = CGPoint.zero
     var left = false, right = false, other = false        // currently held
     var leftClicks = 0, rightClicks = 0, otherClicks = 0  // new presses since last frame
+    var motionDistance: CGFloat = 0                       // path length from mouse-move events in this frame
+    var motionEvents = 0                                  // zero means the frame used pointer polling only
     var scroll: CGFloat = 0
     var volume: Float? = nil                              // set when the volume just changed
     var busy = false, small = false, typed = false
@@ -125,7 +127,12 @@ final class Follower {
     private var last: CGPoint?
     private var trail: CGPoint?           // dragged behind the pointer like a leash, so the cat faces where it is going
     private var velocity = 0.0
-    private var locatePulse: CGFloat = 0
+    private var locateSpeed = 0.0         // smoothed pointer speed, independent of direction
+    private var locateActivity = 0.0      // direction-independent shake activity, 0...1
+    private var locateActive = false
+    private var locateQuiet = 0.0         // hysteresis keeps the effect alive across a missed frame
+    private var locateCandidate = 0.0     // continuous fast-motion time before magnification starts
+    var locateDelay = 0.6                // seconds, supplied by Model
     private var wanted: Float = -2.3
     private var downAt: CGPoint?, dragging = false, scrollIdle: Double = 9
     private var reversals: [(at: Double, speed: Double)] = [], dirX: CGFloat = 0, runX: CGFloat = 0, runStart: Double = 0
@@ -208,24 +215,26 @@ final class Follower {
 
         // Shake: several quick left-right reversals. Speed tells petting from shaking.
         let pointerSpeed = moved / CGFloat(max(0.001, dt))
+        // Keep the old warp rule for purr/fall. Locate treats a large sample as
+        // a jump only for the legacy shake reactions. The locate effect uses the
+        // mouse-move path below, so a fast circle is not mistaken for a stationary
+        // pointer just because its endpoints are close together.
         let warp = moved > 300 || pointerSpeed > 6000
         if !locateAllowed {
             // A held button or an open menu has priority over locating the pointer.
             // Clear the detector as well, so releasing the button/menu cannot replay
             // a shake assembled from those unrelated frames.
-            runX = 0; dirX = 0; runStart = clock; reversals.removeAll(); locatePulse = 0
-        } else if warp {
-            runX = 0; dirX = 0; runStart = clock; reversals.removeAll(); locatePulse = 0
+            runX = 0; dirX = 0; runStart = clock; reversals.removeAll()
+            locateSpeed = 0; locateActivity = 0; locateActive = false; locateQuiet = 0; locateCandidate = 0
+        }
+        if !locateAllowed || warp {
+            runX = 0; dirX = 0; runStart = clock; reversals.removeAll()
         } else if dx != 0 {
             if dx * dirX < 0 {
                 let runTime = clock - runStart
                 if abs(runX) > 14, runTime < 0.6 {
                     let speed = Double(abs(runX)) / max(0.01, runTime)
                     reversals.append((clock, speed))
-                    if locateAllowed, reversals.count >= 2, speed > 180 {
-                        let strength = max(0, min(1, (speed - 220) / 900))
-                        locatePulse = max(locatePulse, CGFloat(0.18 + 0.82 * strength))
-                    }
                 }
                 runX = 0; runStart = clock
             }
@@ -233,8 +242,43 @@ final class Follower {
             runX += dx; dirX = dx
         }
         reversals.removeAll { clock - $0.at > 1.3 }
-        locatePulse *= CGFloat(exp(-dt / 0.34))
-        let locateTarget = 1 + locatePulse * 0.95
+
+        // Locate magnification follows the observable macOS rule: fast motion in
+        // any direction enlarges the pointer. Overlay supplies the path length
+        // from mouse-move events, which keeps circles and rapid reversals visible
+        // even when their net displacement in one display frame is small. The
+        // polling fallback remains useful when an event monitor has no sample.
+        let eventPath = m.motionEvents > 0 ? max(m.motionDistance, moved) : moved
+        let eventSpeed = eventPath / CGFloat(max(0.001, dt))
+        // A very large polling jump after a pause is usually a stale sample. An
+        // event-backed sample is trusted, and an already active burst may bridge
+        // one large frame without collapsing the effect.
+        let continuousMotion = m.motionEvents > 0 || moved <= 300 || (locateActive && locateQuiet < 0.20)
+        let delay = max(0.1, min(1.0, locateDelay))
+        if locateAllowed {
+            if continuousMotion {
+                locateSpeed += (Double(eventSpeed) - locateSpeed) * (1 - exp(-dt / 0.08))
+            } else {
+                locateSpeed *= exp(-dt / 0.12)
+            }
+            let entering = continuousMotion && (locateSpeed > 300 || eventSpeed > 600)
+            let continuing = continuousMotion && (locateSpeed > 180 || eventSpeed > 280)
+            if locateActive {
+                if continuing { locateQuiet = 0 } else { locateQuiet += dt }
+                if locateQuiet > 0.22 { locateActive = false; locateCandidate = 0 }
+            } else if entering {
+                locateCandidate += dt; locateQuiet = 0
+                if locateCandidate >= delay { locateActive = true; locateCandidate = 0 }
+            } else {
+                locateQuiet += dt
+                if locateQuiet > 0.08 { locateCandidate = 0 }
+            }
+        }
+        let speedGate = max(0.0, min(1.0, (locateSpeed - 180) / 900))
+        let targetActivity = locateActive ? max(0.68, speedGate) : 0
+        let activityTau = targetActivity > locateActivity ? 0.07 : 0.22
+        locateActivity += (targetActivity - locateActivity) * (1 - exp(-dt / activityTau))
+        let locateTarget = 1 + CGFloat(locateActivity) * 0.95
         locateScale += (locateTarget - locateScale) * CGFloat(1 - exp(-16 * dt))
         var shake: Act?
         if reversals.count >= 5, cooldown <= 0, !m.left {
