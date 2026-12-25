@@ -77,6 +77,22 @@ func overlayWindow(_ size: CGSize, level: Int) -> NSWindow {
     return w
 }
 
+/// Returns the window origin for a cat whose canvas is magnified around the
+/// pointer while keeping the paw anchor on that pointer.
+func catOverlayOrigin(position: CGPoint, pointer: CGPoint, pawOffset: CGPoint, rigOrigin: CGPoint, baseScale: CGFloat, locateScale: CGFloat) -> CGPoint {
+    // At scale 1 the origin remains tied to Follower.position, preserving the
+    // cat's smooth chase. The locate effect then scales that existing canvas
+    // around the pointer instead of changing the cat's chase target.
+    let baseOrigin = CGPoint(x: position.x - rigOrigin.x * baseScale,
+                             y: position.y - rigOrigin.y * baseScale)
+    let paw = CGPoint(x: baseOrigin.x + rigOrigin.x * baseScale + pawOffset.x,
+                      y: baseOrigin.y + rigOrigin.y * baseScale + pawOffset.y)
+    let pointerDelta = CGPoint(x: pointer.x - paw.x, y: pointer.y - paw.y)
+    let zoomCenter = CGPoint(x: paw.x + pointerDelta.x, y: paw.y + pointerDelta.y)
+    return CGPoint(x: zoomCenter.x - (zoomCenter.x - baseOrigin.x) * locateScale,
+                   y: zoomCenter.y - (zoomCenter.y - baseOrigin.y) * locateScale)
+}
+
 final class Overlay: NSObject {
     let follower = Follower()
     private let cat = CatView(frame: .zero)
@@ -269,7 +285,9 @@ final class Overlay: NSObject {
 
         let visualScale = follower.shrink * follower.locateScale
         let sz = CGSize(width: CGFloat(canvasW) * k * visualScale, height: CGFloat(canvasH) * k * visualScale)
-        let o = CGPoint(x: follower.pos.x - CGFloat(originU.x) * k * visualScale, y: follower.pos.y - CGFloat(originU.y) * k * visualScale)
+        let o = catOverlayOrigin(position: follower.pos, pointer: m.p, pawOffset: follower.pawOffset,
+                                 rigOrigin: CGPoint(x: CGFloat(originU.x), y: CGFloat(originU.y)),
+                                 baseScale: k * follower.shrink, locateScale: follower.locateScale)
         if win.frame.size != sz { win.setFrame(CGRect(origin: o, size: sz), display: false) }
         else if o != win.frame.origin { win.setFrameOrigin(o) }
         cat.render(follower.anim, model.current)

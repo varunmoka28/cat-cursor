@@ -118,6 +118,7 @@ final class Follower {
     var toy = Plaything.none              // what it plays with when nothing happens
     private(set) var shrink: CGFloat = 1
     private(set) var locateScale: CGFloat = 1
+    private(set) var pawOffset: CGPoint = .zero
     private(set) var idle: Double = 0
     private(set) var gap: CGFloat = 0
     private(set) var cue: Act?            // set for the one frame when the sound starts
@@ -192,7 +193,7 @@ final class Follower {
     func step(_ dt: Double, _ m: MouseSample) {
         clock += dt; cooldown -= dt; cue = nil
         let from = last ?? m.p; last = m.p
-        let dx = m.p.x - from.x, moved = hypot(dx, m.p.y - from.y)
+        let dx = m.p.x - from.x, dy = m.p.y - from.y, moved = hypot(dx, dy)
         let wasIdle = idle
         if moved > 0.5 || m.leftClicks + m.rightClicks + m.otherClicks > 0 || m.scroll != 0 { idle = 0 } else { idle += dt }
         keyless = m.typed ? 0 : keyless + dt
@@ -203,15 +204,25 @@ final class Follower {
         if idle == 0 || m.typed { if calm > 0 { playFrom = 4; playFor = .random(in: 14...20) }; calm = 0 } else { calm += dt }
         shrink += ((m.small ? 0.62 : 1) - shrink) * CGFloat(1 - exp(-12 * dt))
         let k = size * shrink, act = anim.act
+        let locateAllowed = !m.left && !m.right && !m.other && !m.small
 
         // Shake: several quick left-right reversals. Speed tells petting from shaking.
-        if dx != 0 {
+        let pointerSpeed = moved / CGFloat(max(0.001, dt))
+        let warp = moved > 300 || pointerSpeed > 6000
+        if !locateAllowed {
+            // A held button or an open menu has priority over locating the pointer.
+            // Clear the detector as well, so releasing the button/menu cannot replay
+            // a shake assembled from those unrelated frames.
+            runX = 0; dirX = 0; runStart = clock; reversals.removeAll(); locatePulse = 0
+        } else if warp {
+            runX = 0; dirX = 0; runStart = clock; reversals.removeAll(); locatePulse = 0
+        } else if dx != 0 {
             if dx * dirX < 0 {
                 let runTime = clock - runStart
                 if abs(runX) > 14, runTime < 0.6 {
                     let speed = Double(abs(runX)) / max(0.01, runTime)
                     reversals.append((clock, speed))
-                    if reversals.count >= 2, speed > 180 {
+                    if locateAllowed, reversals.count >= 2, speed > 180 {
                         let strength = max(0, min(1, (speed - 220) / 900))
                         locatePulse = max(locatePulse, CGFloat(0.18 + 0.82 * strength))
                     }
@@ -256,7 +267,8 @@ final class Follower {
             anim.heading = wrapAngle(anim.heading + now)
             anim.turnRate += (now / Float(dt) - anim.turnRate) * Float(1 - exp(-20 * dt))
         } else { anim.turnRate = 0 }
-        let q = paw(anim.heading), goal = CGPoint(x: m.p.x - q.x, y: m.p.y - q.y)
+        let q = paw(anim.heading); pawOffset = q
+        let goal = CGPoint(x: m.p.x - q.x, y: m.p.y - q.y)
         let ex = goal.x - pos.x, ey = goal.y - pos.y, err = hypot(ex, ey)
         gap = dist
         var speed: CGFloat = 0
