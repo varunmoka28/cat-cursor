@@ -10,6 +10,11 @@ enum SelfTest {
         var ok = true
         func check(_ n: String, _ b: Bool, _ note: String = "") { print(b ? "PASS" : "FAIL", n, note); ok = ok && b }
         func run(_ secs: Double, _ f: Follower, _ g: (Double, Int) -> MouseSample) -> Set<Act> { var s = Set<Act>(); for i in 0..<Int(secs * 60) { f.step(1 / 60, g(Double(i) / 60, i)); s.insert(f.anim.act) }; return s }
+        func peakLocate(_ secs: Double, _ f: Follower, _ g: (Double, Int) -> MouseSample) -> CGFloat {
+            var peak: CGFloat = 1
+            for i in 0..<Int(secs * 60) { f.step(1 / 60, g(Double(i) / 60, i)); peak = max(peak, f.locateScale) }
+            return peak
+        }
         func at(_ x: CGFloat, _ y: CGFloat) -> MouseSample { var m = MouseSample(); m.p = CGPoint(x: x, y: y); return m }
         func fresh() -> Follower { let f = Follower(); f.size = 0.72; f.jump(to: CGPoint(x: 500, y: 500)); _ = run(1.5, f) { _, _ in at(500, 500) }; return f }
 
@@ -448,6 +453,10 @@ enum SelfTest {
             }
             check("glides along while \(n)", stalls == 0 && busy == 100 && far < 260)
         }
+        f = fresh(); let gentleLocate = peakLocate(1.6, f) { t, _ in at(500 + 35 * CGFloat(sin(t * 2 * .pi * 3)), 500) }; check("gentle shake magnifies", gentleLocate > 1.05 && gentleLocate <= 2.05, "peak \(gentleLocate)")
+        f = fresh(); let hardLocate = peakLocate(1.6, f) { t, _ in at(500 + 150 * CGFloat(sin(t * 2 * .pi * 4)), 500) }; check("hard shake magnifies", hardLocate > 1.05 && hardLocate <= 2.05, "peak \(hardLocate)")
+        f = fresh(); _ = peakLocate(1.2, f) { t, _ in at(500 + 150 * t, 500) }; check("straight movement does not magnify", f.locateScale < 1.05, "scale \(f.locateScale)")
+        f = fresh(); _ = peakLocate(1.6, f) { t, _ in at(500 + 150 * CGFloat(sin(t * 2 * .pi * 4)), 500) }; _ = run(1.5, f) { _, _ in at(500, 500) }; check("magnification settles", f.locateScale < 1.02, "scale \(f.locateScale)")
         f = fresh(); s = run(60, f) { _, _ in at(500, 500) }; check("sits, then sleeps", s.contains(.sit) && f.anim.act == .sleep)
         check("wakes", run(0.3, f) { _, _ in at(530, 500) }.contains(.wake))
         f = fresh(); f.allowSleep = false; check("no nap when off", !run(60, f) { _, _ in at(500, 500) }.contains(.sleep))

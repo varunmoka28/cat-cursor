@@ -267,13 +267,10 @@ final class Overlay: NSObject {
         fade += ((typingHidden ? 0 : 1) - fade) * CGFloat(1 - exp(-10 * dt))
         win.alphaValue = fade * CGFloat(model.opacity)
 
-        let q = k * follower.shrink
-        let sz = CGSize(width: CGFloat(canvasW) * k, height: CGFloat(canvasH) * k)
-        let o = CGPoint(x: follower.pos.x - CGFloat(originU.x) * k, y: follower.pos.y - CGFloat(originU.y) * k)
-        if q < k * 0.995 {     // smaller over menus: shrink the whole canvas around the feet
-            let r = follower.shrink
-            win.setFrame(CGRect(x: follower.pos.x - CGFloat(originU.x) * q, y: follower.pos.y - CGFloat(originU.y) * q, width: sz.width * r, height: sz.height * r), display: false)
-        } else if win.frame.size != sz { win.setFrame(CGRect(origin: o, size: sz), display: false) }
+        let visualScale = follower.shrink * follower.locateScale
+        let sz = CGSize(width: CGFloat(canvasW) * k * visualScale, height: CGFloat(canvasH) * k * visualScale)
+        let o = CGPoint(x: follower.pos.x - CGFloat(originU.x) * k * visualScale, y: follower.pos.y - CGFloat(originU.y) * k * visualScale)
+        if win.frame.size != sz { win.setFrame(CGRect(origin: o, size: sz), display: false) }
         else if o != win.frame.origin { win.setFrameOrigin(o) }
         cat.render(follower.anim, model.current)
         power.step(dt, model.current, follower, k: q, alpha: win.alphaValue)

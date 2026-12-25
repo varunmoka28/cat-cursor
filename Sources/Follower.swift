@@ -117,12 +117,14 @@ final class Follower {
     var allowSleep = true
     var toy = Plaything.none              // what it plays with when nothing happens
     private(set) var shrink: CGFloat = 1
+    private(set) var locateScale: CGFloat = 1
     private(set) var idle: Double = 0
     private(set) var gap: CGFloat = 0
     private(set) var cue: Act?            // set for the one frame when the sound starts
     private var last: CGPoint?
     private var trail: CGPoint?           // dragged behind the pointer like a leash, so the cat faces where it is going
     private var velocity = 0.0
+    private var locatePulse: CGFloat = 0
     private var wanted: Float = -2.3
     private var downAt: CGPoint?, dragging = false, scrollIdle: Double = 9
     private var reversals: [(at: Double, speed: Double)] = [], dirX: CGFloat = 0, runX: CGFloat = 0, runStart: Double = 0
@@ -205,13 +207,24 @@ final class Follower {
         // Shake: several quick left-right reversals. Speed tells petting from shaking.
         if dx != 0 {
             if dx * dirX < 0 {
-                if abs(runX) > 14, clock - runStart < 0.6 { reversals.append((clock, Double(abs(runX)) / max(0.01, clock - runStart))) }
+                let runTime = clock - runStart
+                if abs(runX) > 14, runTime < 0.6 {
+                    let speed = Double(abs(runX)) / max(0.01, runTime)
+                    reversals.append((clock, speed))
+                    if reversals.count >= 2, speed > 180 {
+                        let strength = max(0, min(1, (speed - 220) / 900))
+                        locatePulse = max(locatePulse, CGFloat(0.18 + 0.82 * strength))
+                    }
+                }
                 runX = 0; runStart = clock
             }
             if runX == 0 { runStart = clock - dt }
             runX += dx; dirX = dx
         }
         reversals.removeAll { clock - $0.at > 1.3 }
+        locatePulse *= CGFloat(exp(-dt / 0.34))
+        let locateTarget = 1 + locatePulse * 0.95
+        locateScale += (locateTarget - locateScale) * CGFloat(1 - exp(-16 * dt))
         var shake: Act?
         if reversals.count >= 5, cooldown <= 0, !m.left {
             let v = reversals.map(\.speed).reduce(0, +) / Double(reversals.count)
