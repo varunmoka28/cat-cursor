@@ -143,6 +143,7 @@
     "cursor.dot": "クリックする位置に点を表示",
     "cursor.typing": "入力中はどいてもらう",
     "cursor.naps": "離れている間は昼寝",
+    "cursor.quiet": "全画面表示では静かにする",
     "cursor.sounds": "効果音",
     "cursor.volume": "音量",
     "audio.title": "オーディオ機能",

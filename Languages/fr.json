@@ -143,6 +143,7 @@
     "cursor.dot": "Montrer un point là où vous cliquez",
     "cursor.typing": "S'écarter quand j'écris",
     "cursor.naps": "Faire la sieste en mon absence",
+    "cursor.quiet": "Mode silencieux en plein écran",
     "cursor.sounds": "Effets sonores",
     "cursor.volume": "Volume",
     "audio.title": "Fonctions audio",

@@ -149,6 +149,7 @@
     "cursor.dot": "Show a dot where you click",
     "cursor.typing": "Step aside while I type",
     "cursor.naps": "Nap when I'm away",
+    "cursor.quiet": "Quiet in full-screen apps",
     "cursor.sounds": "Sound effects",
     "cursor.volume": "Volume",
     "audio.title": "Audio features",

@@ -143,6 +143,7 @@
     "cursor.dot": "点击位置显示小圆点",
     "cursor.typing": "打字时让到一边",
     "cursor.naps": "离开时打盹",
+    "cursor.quiet": "全屏应用中保持安静",
     "cursor.sounds": "音效",
     "cursor.volume": "音量",
     "audio.title": "音频功能",

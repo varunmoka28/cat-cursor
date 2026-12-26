@@ -112,6 +112,7 @@ final class Overlay: NSObject {
     }
     private var motionDistance: CGFloat = 0, motionEvents = 0, lastMotionPoint: CGPoint?
     private var arrowSig = "", glyphSig = ""
+    private(set) var quietFullscreen = false
     let yarn = Yarn(), power = PowerLayer()
     private var breaks = BreakTimer(), visit: Visit?, greet = false, greeting = 0.0, typedLast = false, realP = CGPoint.zero
     /// Self-test only: replaces the real mouse.
@@ -256,6 +257,7 @@ final class Overlay: NSObject {
             audio = state
         }
         battery = readBattery()
+        quietFullscreen = model.quietFullscreen && Fullscreen.active()
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
         menuOpen = list.contains { ($0[kCGWindowLayer as String] as? Int) == 101 }
         // Only the arrow is replaced. Text, hand and resize pointers carry meaning, so show those as they are.
@@ -292,8 +294,7 @@ final class Overlay: NSObject {
         let wasP = follower.pos
         let morning = follower.morningDay
         follower.step(dt, m)
-        if script == nil, morning != follower.morningDay { model.morningDay = follower.morningDay }
-        if script == nil, let c = follower.cue { model.sound(c, toy: follower.anim.toy) }
+        if script == nil, !quietFullscreen, let c = follower.cue { model.sound(c, toy: follower.anim.toy) }
 
         // Step aside while typing, like the normal pointer does.
         let kc = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
@@ -312,14 +313,14 @@ final class Overlay: NSObject {
         let baseScale = max(0.001, k * follower.shrink)
         let livePawAnchor = V2(originU.x + Float(follower.pawOffset.x / baseScale),
                                originU.y + Float(follower.pawOffset.y / baseScale))
-        cat.render(follower.anim, model.current, evolution: Float(follower.evolutionProgress), pawAnchor: livePawAnchor, morphHeading: follower.evolutionHeading, tigerMirror: follower.tigerMirrorBlend)
+        cat.render(follower.anim, model.current, evolution: Float(follower.evolutionProgress), pawAnchor: livePawAnchor, morphHeading: follower.evolutionHeading, tigerMirror: follower.tigerMirrorBlend, effects: !quietFullscreen)
         let q = k * follower.shrink
-        power.step(dt, model.current, follower, k: q, alpha: win.alphaValue)
+        if quietFullscreen { if power.showing { power.hide() } } else { power.step(dt, model.current, follower, k: q, alpha: win.alphaValue) }
 
         let showDot = model.showDot && model.hidePointer && !typingHidden && visit == nil
         dotWin.alphaValue = showDot ? 1 : 0
         dotWin.setFrameOrigin(CGPoint(x: real.x - 48, y: real.y - 48))
-        yarn.step(dt, pointer: real, held: held, catDrag: false)
+        if quietFullscreen { yarn.setQuiet(true) } else { yarn.setQuiet(false); yarn.step(dt, pointer: real, held: held, catDrag: false) }
 
         let want = Self.rate(follower.anim.act, idle: follower.idle, still: hypot(follower.pos.x - wasP.x, follower.pos.y - wasP.y) < 0.05 && follower.locateScale < 1.01 && !yarn.moving && !power.showing)
         if l.preferredFrameRateRange.preferred != want { l.preferredFrameRateRange = CAFrameRateRange(minimum: min(15, want), maximum: want == 60 ? 120 : want, preferred: want) }
@@ -332,21 +333,28 @@ final class Overlay: NSObject {
 /// A ball of yarn that lives on the screen. Drag it, throw it, or let the cat bump into it.
 final class Yarn: NSObject {
     private var win: NSWindow?, view: YarnView?
-    private var c = CGPoint.zero, v = CGVector.zero, spin: CGFloat = 0, grabbed = false, lastP = CGPoint.zero
+    private var c = CGPoint.zero, v = CGVector.zero, spin: CGFloat = 0, grabbed = false, lastP = CGPoint.zero, quietHidden = false
     private let r: CGFloat = 17
     var moving: Bool { win != nil && (grabbed || hypot(v.dx, v.dy) > 3) }
     var present: Bool { win != nil }
 
-    func toss(from p: CGPoint) {
+    func toss(from p: CGPoint, quiet: Bool = false) {
         if win == nil {
             let w = overlayWindow(CGSize(width: 64, height: 64), level: 2000); w.ignoresMouseEvents = false
             let y = YarnView(frame: CGRect(x: 0, y: 0, width: 64, height: 64)); y.owner = self
             w.contentView = y; win = w; view = y
         }
         c = CGPoint(x: p.x, y: p.y); v = CGVector(dx: .random(in: 380...620) * (Bool.random() ? 1 : -1), dy: .random(in: -300...300))
-        win?.orderFrontRegardless(); place()
+        quietHidden = quiet
+        if quiet { win?.orderOut(nil) } else { win?.orderFrontRegardless() }
+        place()
     }
-    func remove() { win?.orderOut(nil); win = nil; view = nil }
+    func setQuiet(_ quiet: Bool) {
+        if win == nil || quietHidden == quiet { quietHidden = quiet; return }
+        quietHidden = quiet
+        if quiet { win?.orderOut(nil) } else { place(); win?.orderFrontRegardless() }
+    }
+    func remove() { win?.orderOut(nil); win = nil; view = nil; quietHidden = false }
     func recolor() { view?.needsDisplay = true }
     func grab() { grabbed = true; v = .zero }
     private func place() { win?.setFrameOrigin(CGPoint(x: c.x - 32, y: c.y - 32)) }

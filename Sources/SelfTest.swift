@@ -511,6 +511,9 @@ enum SelfTest {
             if run(2.5, hours, { _, _ in still }).contains(.breakTap) { taps += 1 }
         }
         check("two hours of work give two reminders", taps == 2, "\(taps)")
+        let display = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        check("a full-screen window covers the display", Fullscreen.covers(display, display))
+        check("a window above the Dock is not full screen", !Fullscreen.covers(CGRect(x: 0, y: 0, width: 1920, height: 1040), display))
         var f = fresh(); check("settles to idle", f.anim.act == .idle, f.anim.act.rawValue)
         let paw = projectGround(cos(f.anim.heading) * 33, sin(f.anim.heading) * 33)
         check("paws rest on the pointer", hypot(f.pos.x + CGFloat(paw.x) * 0.72 - 500, f.pos.y + CGFloat(paw.y) * 0.72 - 501) < 2)
@@ -1060,6 +1063,7 @@ enum SelfTest {
                 try? FileManager.default.removeItem(at: Lang.folder); m.language = ""
                 check("yarn is the first design", m.look == .yarn); m.look = .parts; check("the chosen design is remembered", Model().look == .parts); m.look = .yarn
                 _ = NSApplication.shared   // --logictest runs before main initializes the window server connection.
+                let q = Model(); q.quietFullscreen = false; check("quiet full-screen is remembered", !Model().quietFullscreen); q.quietFullscreen = true
                 var gone = 0; let bar = NSStatusBar.system.statusItem(withLength: 24); var p: MenuPanel? = bar.button.map { MenuPanel(CatMenu(model: m, yarnOut: false, throwYarn: {}, customize: {}, quit: {}), under: $0) { gone += 1 } }
                 let z = p?.frame.size ?? .zero; check("the menu has a size and can take keys", z.width == 336 && z.height > 400 && z.height < 620 && p?.canBecomeKey == true, "\(z)")
                 p?.close(); p?.close(); check("the menu closes once", gone == 1, "\(gone)"); p = nil; NSStatusBar.system.removeStatusItem(bar)

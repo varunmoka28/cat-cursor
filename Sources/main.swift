@@ -67,7 +67,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func toggle() { model.enabled.toggle() }
     @objc func normalMouse() { model.enabled = false }
-    @objc func yarn() { overlay.yarn.present ? overlay.yarn.remove() : overlay.yarn.toss(from: NSEvent.mouseLocation) }
+    @objc func yarn() { overlay.yarn.present ? overlay.yarn.remove() : overlay.yarn.toss(from: NSEvent.mouseLocation, quiet: overlay.quietFullscreen) }
 
     @objc func openStudio() {
         if window == nil {
