@@ -514,6 +514,7 @@ enum SelfTest {
         let display = CGRect(x: 0, y: 0, width: 1920, height: 1080)
         check("a full-screen window covers the display", Fullscreen.covers(display, display))
         check("a window above the Dock is not full screen", !Fullscreen.covers(CGRect(x: 0, y: 0, width: 1920, height: 1040), display))
+        check("auto-pause reacts to battery and long idle", SystemState.shouldPause(onBattery: true, idle: 0, battery: true, idleOn: true) && !SystemState.shouldPause(onBattery: false, idle: 60, battery: true, idleOn: true) && SystemState.shouldPause(onBattery: false, idle: SystemState.idleLimit + 1, battery: true, idleOn: true) && !SystemState.shouldPause(onBattery: true, idle: 999, battery: false, idleOn: false))
         var f = fresh(); check("settles to idle", f.anim.act == .idle, f.anim.act.rawValue)
         let paw = projectGround(cos(f.anim.heading) * 33, sin(f.anim.heading) * 33)
         check("paws rest on the pointer", hypot(f.pos.x + CGFloat(paw.x) * 0.72 - 500, f.pos.y + CGFloat(paw.y) * 0.72 - 501) < 2)

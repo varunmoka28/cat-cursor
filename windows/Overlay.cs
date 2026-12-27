@@ -80,7 +80,7 @@ sealed class Overlay
             yarn = new Yarn(); follower = new Follower(); Quiet = false;
             Native.GetCursorPos(out var at); double S = Native.Scale(at), before = 0, slow = 1, raise = 0, fade = 1, scripted = 0;
             follower.jump(new P2(at.x / S + 60, -at.y / S + 30)); win.Canvas(8, 8).Clear(); win.Present(at.x, at.y, 0); win.Show(true);
-            float? volume = SystemVolume.Read(), said = null; bool busy = false, menu = false, typing = false, away = false, swapped = false, deaf = false; uint lastInput = 0; string pointer = "";
+            float? volume = SystemVolume.Read(), said = null; bool busy = false, menu = false, typing = false, away = false, swapped = false, deaf = false, paused = false; uint lastInput = 0; string pointer = "";
             var clock = System.Diagnostics.Stopwatch.StartNew();
             while (!stop)
             {
@@ -90,6 +90,7 @@ sealed class Overlay
                 if (Native.GetCursorPos(out var spot)) at = spot;       // refused on the permission screen: stay where we were
                 var ci = new Native.CURSORINFO { size = System.Runtime.InteropServices.Marshal.SizeOf(typeof(Native.CURSORINFO)) }; bool known = Native.GetCursorInfo(ref ci);
 
+                var li = new Native.LASTINPUT { size = 8 }; Native.GetLastInputInfo(ref li); bool typed = li.time != lastInput && ears.events == 0; lastInput = li.time;
                 if (slow > 0.2)     // things that only need checking a few times a second
                 {
                     slow = 0; swapped = Native.GetSystemMetrics(23) != 0;
@@ -99,13 +100,13 @@ sealed class Overlay
                     var gt = new Native.GUITHREAD { size = System.Runtime.InteropServices.Marshal.SizeOf(typeof(Native.GUITHREAD)) };
                     menu = Native.GetGUIThreadInfo(0, ref gt) && (gt.flags & 0x14) != 0;
                     away = script == null && Native.SHQueryUserNotificationState(out int q) == 0 && q == 3;       // a full-screen game
-                    Quiet = script == null && model.set.quietFullscreen && Fullscreen.Active();
-                    var hears = script == null ? hearing() : Hearing.all; deaf = hears != Hearing.all; away |= hears == Hearing.elsewhere;
+                    Quiet = script == null && ((model.set.quietFullscreen && Fullscreen.Active()) || (model.set.quietSystem && SystemState.SystemQuietActive()));
+                    paused = script == null && SystemState.ShouldPause(SystemState.OnBattery(), SystemState.IdleForSeconds(li.time), model.set.pauseBattery, model.set.pauseIdle);
+                    var hears = script == null ? hearing() : Hearing.all; deaf = hears != Hearing.all; away |= hears == Hearing.elsewhere; away |= paused;
                     if (!away) win.Raise();     // the taskbar comes forward whenever it is used
                 }
                 // Something was typed if Windows saw input and the mouse did nothing. No key is ever read.
                 // Windows hides clicks in administrator programs from us, so there the guess would be wrong.
-                var li = new Native.LASTINPUT { size = 8 }; Native.GetLastInputInfo(ref li); bool typed = li.time != lastInput && ears.events == 0; lastInput = li.time;
                 MouseSample m;
                 if (script != null) { scripted += dt; if (!(script(scripted) is MouseSample x)) { done?.Invoke(); return; } m = x; }
                 else
@@ -118,7 +119,7 @@ sealed class Overlay
 
                 double k = model.set.size / 100; follower.size = k; follower.allowSleep = model.set.naps; follower.toy = Toys.Read(model.set.toy);
                 var was = follower.pos; follower.step(dt, m);
-                if (script == null && !Quiet && follower.cue is Act cue) model.Sound(cue);
+                if (script == null && !Quiet && !away && follower.cue is Act cue) model.Sound(cue);
                 if (follower.idle < 0.05 || deaf || follower.calm > 30 && follower.anim.act == Act.play) typing = false;     // long over: come back and play
 
                 // The arrow becomes the dot. Asked again now and then, because Windows reloads its pointers when the theme changes.
@@ -135,7 +136,7 @@ sealed class Overlay
                     win.Present(left, bottom - h, fade * model.set.opacity); watch?.Invoke(scripted, c, follower);
                 }
                 else win.Present(left, bottom - h, 0);
-                if (Quiet) yarn.SetQuiet(true); else { yarn.SetQuiet(false); yarn.Step(dt, at, m.left, S); }
+                if (Quiet || away) yarn.SetQuiet(true); else { yarn.SetQuiet(false); yarn.Step(dt, at, m.left, S); }
                 HasYarn = yarn.Present;
 
                 // Napping costs next to nothing: drop the frame rate when little is happening.

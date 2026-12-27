@@ -24,6 +24,9 @@ static class SelfTest
         var mon = new Native.RECT { l = 0, t = 0, r = 1920, b = 1080 };
         Check("a full-screen window covers the display", Fullscreen.Covers(new Native.RECT { l = 0, t = 0, r = 1920, b = 1080 }, mon));
         Check("a maximized window above the taskbar is not full screen", !Fullscreen.Covers(new Native.RECT { l = 0, t = 0, r = 1920, b = 1040 }, mon));
+        Check("auto-pause reacts to battery and long idle", SystemState.ShouldPause(true, 0, true, true) && !SystemState.ShouldPause(false, 60, true, true) && SystemState.ShouldPause(false, SystemState.IdleSeconds + 1, true, true) && !SystemState.ShouldPause(true, 999, false, false) && !SystemState.ShouldPause(false, 999, true, false));
+        bool stateReadable = true; try { SystemState.OnBattery(); SystemState.SystemQuietActive(); } catch { stateReadable = false; }
+        Check("system status is readable", stateReadable);
         var bubble = new Animator { heading = -2.3f }; bubble.play(Act.meow); bubble.seek(0.15f);
         byte[] Pixels(Surface x) { var p = new byte[x.w * x.h * 4]; Marshal.Copy(x.bits, p, 0, p.Length); return p; }
         using (var full = new Surface(240, 220)) using (var bare = new Surface(240, 220))
@@ -80,12 +83,40 @@ static class SelfTest
         Check("one sound per volume change", Cues(1, (t, i) => Still500((n, b) => b.m.volume = n == 1 ? 0.5f : (float?)null, i)).SequenceEqual(new[] { Act.meow }));
         Check("hard shake sounds once", Cues(1.6, (t, i) => At(500 + 150 * Math.Sin(t * 2 * Math.PI * 4), 500)).SequenceEqual(new[] { Act.fall })); Check("moving and resting are silent", Cues(60, (t, i) => At(500 + Math.Min(400, 300 * t), 500)).Count == 0);
         var broken = Sounds.Broken(); Check("every sound is there", broken.Length == 0, string.Join(" ", broken));
+        var fams = new[] { "tap", "tap2", "roll", "purr", "fall" }.Concat(Enum.GetNames(typeof(Animal)).Select(a => "voice-" + a)).ToArray();
+        bool noRepeat = true, allVariants = true;
+        foreach (var fam in fams) { string prev = null; var all = new HashSet<string>(); for (int i = 0; i < 40; i++) { var n = Sounds.Pick(fam); if (n == prev) noRepeat = false; prev = n; all.Add(n); } if (all.Count != Sounds.Families[fam].Length) allVariants = false; }
+        Check("sound variants never repeat twice in a row", noRepeat && allVariants, string.Join(" ", fams.Select(f => f + ":" + Sounds.Families[f].Length)));
+        bool onlyEnabled = true; for (int i = 0; i < 30; i++) { var n = Sounds.Pick("tap", new[] { "tap", "tap-3" }); if (n == "tap-2") onlyEnabled = false; }
+        Check("disabled variants are left out", onlyEnabled);
         f = Fresh(); Go(0.6, f, (t, i) => At(900, 500)); Go(1.5, f, (t, i) => At(900, 500)); Check("turns back to face you", M.abs(M.wrapAngle(f.anim.heading + 0.8f)) < 0.1f, f.anim.heading);
         var js = new System.Web.Script.Serialization.JavaScriptSerializer(); int lost = 0;
         for (int i = 0; i < 200; i++) { var r = Style.Surprise(); if (Style.FromJson(js.Deserialize<Dictionary<string, object>>(js.Serialize(r.ToJson()))).Key != r.Key) lost++; } Check("styles survive saving", lost == 0, lost);
         var mac = Style.FromJson(js.Deserialize<Dictionary<string, object>>("{\"id\":\"X\",\"name\":\"From a Mac\",\"animal\":\"fox\",\"pattern\":2,\"accessory\":\"bow\",\"fluff\":2.4000000953674316,\"nose\":true,\"emoji\":\"\U0001F438\"}")); Check("opens a style made on a Mac", mac.animal == Animal.fox && mac.pattern == Pattern.tuxedo && mac.accessory == Accessory.bow && mac.nose);
-        var a1 = new Model(); a1.set.sounds = false; a1.set.soundVolume = 0.3; a1.set.quietFullscreen = false; a1.Select("marmalade"); a1.Edit(x => x.fur = "3366FF"); a1.Edit(x => x.name = "Blue"); Check("editing a built-in makes one copy", a1.custom.Count == 1 && a1.Current.name == "Blue" && Style.Builtins[1].fur == "F08C2E");
-        a1.Save(); var b1 = new Model(); Check("settings and styles survive a restart", b1.custom.Count == 1 && b1.Current.Key == a1.Current.Key && !b1.set.sounds && b1.set.soundVolume == 0.3 && !b1.set.quietFullscreen); b1.Remove(b1.Current); Check("delete falls back to Midnight", b1.custom.Count == 0 && b1.Current.id == "midnight"); b1.Save();
+        var a1 = new Model(); a1.set.sounds = false; a1.set.soundVolume = 0.3; a1.set.quietFullscreen = false; a1.set.quietSystem = false; a1.set.pauseBattery = false; a1.set.pauseIdle = false; a1.Select("marmalade"); a1.Edit(x => x.fur = "3366FF"); a1.Edit(x => x.name = "Blue"); Check("editing a built-in makes one copy", a1.custom.Count == 1 && a1.Current.name == "Blue" && Style.Builtins[1].fur == "F08C2E");
+        a1.Save(); var b1 = new Model(); Check("settings and styles survive a restart", b1.custom.Count == 1 && b1.Current.Key == a1.Current.Key && !b1.set.sounds && b1.set.soundVolume == 0.3 && !b1.set.quietFullscreen && !b1.set.quietSystem && !b1.set.pauseBattery && !b1.set.pauseIdle); b1.Remove(b1.Current); Check("delete falls back to Midnight", b1.custom.Count == 0 && b1.Current.id == "midnight"); b1.Save();
+        byte[] MakeWav()
+        {
+            using (var ms = new MemoryStream())
+            {
+                using (var w = new BinaryWriter(ms, Encoding.ASCII, true))
+                {
+                    int n = 4800, data = n * 2;
+                    w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + data); w.Write(Encoding.ASCII.GetBytes("WAVEfmt ")); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(48000); w.Write(96000); w.Write((short)2); w.Write((short)16); w.Write(Encoding.ASCII.GetBytes("data")); w.Write(data);
+                    for (int i = 0; i < n; i++) w.Write((short)(Math.Sin(i * 0.2) * 4000));
+                }
+                return ms.ToArray();
+            }
+        }
+        string goodWav = Path.Combine(Store.Folder, "my-sound.wav"), badWav = Path.Combine(Store.Folder, "not-a-sound.wav"); File.WriteAllBytes(goodWav, MakeWav()); File.WriteAllBytes(badWav, Encoding.ASCII.GetBytes("not a wav"));
+        var sm = new Model(); sm.set.sounds = false; sm.SetSoundEnabled("roll", false); sm.SetVariantEnabled("voice-cat-3", false); sm.UseSound("voice-cat-2", goodWav);
+        bool refused = false; try { sm.UseSound("tap-2", badWav); } catch (InvalidDataException) { refused = true; }
+        Check("refuses a file that is not a 16-bit WAV", refused);
+        sm.Save(); var sm2 = new Model();
+        Check("own sound and disabled sounds survive a restart", !sm2.SoundEnabled("roll") && sm2.SoundEnabled("tap") && !sm2.VariantEnabled("voice-cat-3") && sm2.VariantEnabled("voice-cat-2") && sm2.CustomSoundPath("voice-cat-2") != null && File.Exists(sm2.CustomSoundPath("voice-cat-2")));
+        Check("my own sound can be loaded", Sounds.ValidFile(sm2.CustomSoundPath("voice-cat-2")));
+        sm2.ClearSound("voice-cat-2"); sm2.SetSoundEnabled("roll", true); sm2.SetVariantEnabled("voice-cat-3", true); sm2.Save(); var sm3 = new Model();
+        Check("default sounds can be restored", sm3.SoundEnabled("roll") && sm3.VariantEnabled("voice-cat-3") && sm3.CustomSoundPath("voice-cat-2") == null);
         var en = Lang.English.texts; var ids = Lang.All.Where(l => l.file == null).Select(l => l.id).ToArray(); Check("ships five languages", new[] { "en", "zh-Hans", "fr", "ja", "es" }.All(ids.Contains), string.Join(" ", ids));
         foreach (var l in Lang.All.Where(l => l.file == null && l.id != "en")) { var gone = en.Keys.Where(k => Language.Base(k) == k && !l.texts.ContainsKey(k)).ToArray(); Check(l.code + " is complete", gone.Length == 0, string.Join(" ", gone)); }
         var need = Enum.GetNames(typeof(Act)).Select(x => "move." + x).Concat(Enum.GetNames(typeof(Plaything)).Select(x => "toy." + x)).Concat(Enum.GetNames(typeof(Animal)).Select(x => "animal." + x)).Concat(Enum.GetNames(typeof(Pattern)).Select(x => "pattern." + x)).Concat(Enum.GetNames(typeof(Accessory)).Select(x => "wear." + x)).Concat(Style.Builtins.Select(x => "style." + x.id)).Where(k => !en.ContainsKey(k)).ToArray(); Check("every move and style has a text", need.Length == 0, string.Join(" ", need));
@@ -176,7 +207,7 @@ static class SelfTest
         var s = new Studio(model); s.Show(); Exception bad = null; app.DispatcherUnhandledException += (o, e) => { bad = e.Exception; e.Handled = true; };
         void Wait(double secs) { var f = new DispatcherFrame(); var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(secs) }; t.Tick += (o, e) => { t.Stop(); f.Continue = false; }; t.Start(); Dispatcher.PushFrame(f); }
         Wait(1.5); s.Snap(Path.Combine(dir, "studio-style.png")); Shot(Path.Combine(dir, "studio-screen.png")); int steps = 0;
-        foreach (var now in s.ClickEverything()) { step = now; Wait(0.06); steps++; if (now == "cursor tab") { Wait(0.4); s.Snap(Path.Combine(dir, "studio-cursor.png")); } if (now == "style Emoji") { Wait(0.4); s.Snap(Path.Combine(dir, "studio-emoji.png")); } if (bad != null) { Check(now, false, bad); break; } }
+        foreach (var now in s.ClickEverything()) { step = now; Wait(0.06); steps++; if (now == "cursor tab") { Wait(0.4); s.Snap(Path.Combine(dir, "studio-cursor.png")); s.ScrollCursor(10000); Wait(0.25); s.Snap(Path.Combine(dir, "studio-cursor-sounds.png")); s.ExpandSound("voice-picture"); Wait(0.25); s.ScrollCursor(10000); Wait(0.2); s.Snap(Path.Combine(dir, "studio-cursor-variants.png")); s.ScrollCursor(0); Wait(0.15); } if (now == "style Emoji") { Wait(0.4); s.Snap(Path.Combine(dir, "studio-emoji.png")); } if (bad != null) { Check(now, false, bad); break; } }
         Check("every button works", bad == null, steps + " presses");
         foreach (var l in Lang.All)
         {

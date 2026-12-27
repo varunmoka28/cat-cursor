@@ -377,7 +377,10 @@ sealed class Studio : Window
         Check(L("cursor.hideArrow"), () => c.hidePointer, v => { c.hidePointer = v; dot.IsEnabled = v; model.SaveSoon(); });
         dot = Check(L("cursor.dot"), () => c.showDot, v => { c.showDot = v; model.SaveSoon(); }); dot.IsEnabled = c.hidePointer;
         Check(L("cursor.typing"), () => c.hideTyping, v => { c.hideTyping = v; model.SaveSoon(); }); Check(L("cursor.naps"), () => c.naps, v => { c.naps = v; model.SaveSoon(); });
-        Check(L("cursor.quiet"), () => c.quietFullscreen, v => { c.quietFullscreen = v; model.SaveSoon(); }); Line();
+        Check(L("cursor.quiet"), () => c.quietFullscreen, v => { c.quietFullscreen = v; model.SaveSoon(); });
+        Check(L("cursor.quietSystem"), () => c.quietSystem, v => { c.quietSystem = v; model.SaveSoon(); });
+        Check(L("cursor.pauseBattery"), () => c.pauseBattery, v => { c.pauseBattery = v; model.SaveSoon(); });
+        Check(L("cursor.pauseIdle"), () => c.pauseIdle, v => { c.pauseIdle = v; model.SaveSoon(); }); Line();
         Check(L("cursor.sounds"), () => c.sounds, v => { c.sounds = v; vol.IsEnabled = v; model.SaveSoon(); model.Sound(Act.meow); });
         vol = Level(L("cursor.volume"), "volume", 0.05, 1, () => c.soundVolume, v => { c.soundVolume = v; model.Sound(Act.meow); }); vol.IsEnabled = c.sounds; Line();
         Check(L("cursor.login"), () => model.AtLogin, v => { try { model.AtLogin = v; } catch (Exception e) when (e is UnauthorizedAccessException || e is System.Security.SecurityException) { System.Windows.MessageBox.Show(this, L("cursor.loginRefused", "reason", e.Message), "Cat Cursor"); } Fill(); }); Line();

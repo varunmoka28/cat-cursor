@@ -113,6 +113,8 @@ final class Overlay: NSObject {
     private var motionDistance: CGFloat = 0, motionEvents = 0, lastMotionPoint: CGPoint?
     private var arrowSig = "", glyphSig = ""
     private(set) var quietFullscreen = false
+    private var quietSystemActive = false, autoPaused = false
+    private var quietNow: Bool { quietFullscreen || quietSystemActive }
     let yarn = Yarn(), power = PowerLayer()
     private var breaks = BreakTimer(), visit: Visit?, greet = false, greeting = 0.0, typedLast = false, realP = CGPoint.zero
     /// Self-test only: replaces the real mouse.
@@ -258,6 +260,8 @@ final class Overlay: NSObject {
         }
         battery = readBattery()
         quietFullscreen = model.quietFullscreen && Fullscreen.active()
+        quietSystemActive = model.quietSystem && SystemState.systemQuiet()
+        autoPaused = SystemState.shouldPause(onBattery: SystemState.onBattery(), idle: SystemState.idleSeconds(), battery: model.pauseBattery, idleOn: model.pauseIdle)
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
         menuOpen = list.contains { ($0[kCGWindowLayer as String] as? Int) == 101 }
         // Only the arrow is replaced. Text, hand and resize pointers carry meaning, so show those as they are.
@@ -286,7 +290,7 @@ final class Overlay: NSObject {
         if let s = script { scriptT += dt; guard let x = s(scriptT) else { NSApp.terminate(nil); return }; m = x } else { m = sample() }
         let real = m.p, held = m.left; if script == nil { m = breakTime(dt, m) }
 
-        if model.hidePointer, script == nil, visit == nil { if tick % 6 == 0 { SystemPointer.hide() } } else { SystemPointer.show() }
+        if model.hidePointer, script == nil, visit == nil, !autoPaused { if tick % 6 == 0 { SystemPointer.hide() } } else { SystemPointer.show() }
         let k = CGFloat(model.size) / 100
         follower.size = k; follower.allowSleep = model.naps && visit == nil; follower.toy = visit == nil ? model.toy : .none; follower.mutedMotions = model.mutedMotions
         follower.evolutionEnabled = model.current.animal == .cat && Renderer.shared.tigerAssetsAvailable(for: model.current.tigerPalette)
@@ -294,7 +298,7 @@ final class Overlay: NSObject {
         let wasP = follower.pos
         let morning = follower.morningDay
         follower.step(dt, m)
-        if script == nil, !quietFullscreen, let c = follower.cue { model.sound(c, toy: follower.anim.toy) }
+        if script == nil, !quietNow, !autoPaused, let c = follower.cue { model.sound(c, toy: follower.anim.toy) }
 
         // Step aside while typing, like the normal pointer does.
         let kc = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
@@ -315,9 +319,9 @@ final class Overlay: NSObject {
                                originU.y + Float(follower.pawOffset.y / baseScale))
         cat.render(follower.anim, model.current, evolution: Float(follower.evolutionProgress), pawAnchor: livePawAnchor, morphHeading: follower.evolutionHeading, tigerMirror: follower.tigerMirrorBlend, effects: !quietFullscreen)
         let q = k * follower.shrink
-        if quietFullscreen { if power.showing { power.hide() } } else { power.step(dt, model.current, follower, k: q, alpha: win.alphaValue) }
+        if quietNow || autoPaused { if power.showing { power.hide() } } else { power.step(dt, model.current, follower, k: q, alpha: win.alphaValue) }
 
-        let showDot = model.showDot && model.hidePointer && !typingHidden && visit == nil
+        let showDot = model.showDot && model.hidePointer && !typingHidden && visit == nil && !autoPaused
         dotWin.alphaValue = showDot ? 1 : 0
         dotWin.setFrameOrigin(CGPoint(x: real.x - 48, y: real.y - 48))
         if quietFullscreen { yarn.setQuiet(true) } else { yarn.setQuiet(false); yarn.step(dt, pointer: real, held: held, catDrag: false) }

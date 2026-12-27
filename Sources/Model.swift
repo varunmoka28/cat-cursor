@@ -20,6 +20,10 @@ final class Model: ObservableObject {
     @Published var hideTyping: Bool { didSet { d.set(hideTyping, forKey: "hideTyping") } }
     @Published var naps: Bool { didSet { d.set(naps, forKey: "naps") } }
     @Published var quietFullscreen: Bool { didSet { d.set(quietFullscreen, forKey: "quietFullscreen") } }
+    @Published var quietSystem: Bool { didSet { d.set(quietSystem, forKey: "quietSystem") } }
+    @Published var pauseBattery: Bool { didSet { d.set(pauseBattery, forKey: "pauseBattery") } }
+    @Published var pauseIdle: Bool { didSet { d.set(pauseIdle, forKey: "pauseIdle") } }
+    @Published var sounds: Bool { didSet { d.set(sounds, forKey: "sounds") } }
     @Published var sounds: Bool { didSet { d.set(sounds, forKey: "sounds"); if !sounds { Sounds.shared.hush() } } }
     @Published var soundVolume: Double { didSet { d.set(soundVolume, forKey: "soundVolume") } }
     @Published var muted: Set<Act> { didSet { d.set(muted.map(\.rawValue), forKey: "mutedSounds"); if muted.count > oldValue.count { Sounds.shared.hush() } } }      // sounds switched off one by one
@@ -42,13 +46,14 @@ final class Model: ObservableObject {
     private var saving: DispatchWorkItem?
 
     init() {
-        d.register(defaults: ["selected": "midnight", "enabled": true, "size": 72, "opacity": 1, "hidePointer": true, "showDot": true, "hideTyping": true, "naps": true, "quietFullscreen": true, "sounds": true, "soundVolume": 0.5, "breakEvery": 50, "locateDelay": Self.defaultLocateDelay])
+        d.register(defaults: ["selected": "midnight", "enabled": true, "size": 72, "opacity": 1, "hidePointer": true, "showDot": true, "hideTyping": true, "naps": true, "quietSystem": true, "pauseBattery": true, "pauseIdle": true, "quietFullscreen": true, "sounds": true, "soundVolume": 0.5, "breakEvery": 50, "locateDelay": Self.defaultLocateDelay])
         selected = d.string(forKey: "selected") ?? "midnight"; enabled = d.bool(forKey: "enabled")
         size = d.double(forKey: "size"); opacity = d.double(forKey: "opacity"); locateDelay = d.double(forKey: "locateDelay")
         hidePointer = d.bool(forKey: "hidePointer"); showDot = d.bool(forKey: "showDot"); hideTyping = d.bool(forKey: "hideTyping"); naps = d.bool(forKey: "naps"); quietFullscreen = d.bool(forKey: "quietFullscreen")
         mutedMotions = Set((d.stringArray(forKey: "mutedMotions") ?? []).compactMap(Act.init(rawValue:)))
         sounds = d.bool(forKey: "sounds"); soundVolume = d.double(forKey: "soundVolume"); muted = Set((d.stringArray(forKey: "mutedSounds") ?? []).compactMap(Act.init(rawValue:)))
         breaks = d.bool(forKey: "breaks"); breakEvery = min(120, max(20, d.double(forKey: "breakEvery"))); quietDay = d.string(forKey: "quietDay") ?? ""
+        quietSystem = d.bool(forKey: "quietSystem"); pauseBattery = d.bool(forKey: "pauseBattery"); pauseIdle = d.bool(forKey: "pauseIdle")
         look = Look(rawValue: d.string(forKey: "look") ?? "") ?? .yarn; toy = Plaything(rawValue: d.string(forKey: "toy") ?? "") ?? .yarn
         language = d.string(forKey: "language") ?? ""; Lang.use(language); Look.now = look
         if let x = try? Data(contentsOf: file) {
