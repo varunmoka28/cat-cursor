@@ -128,7 +128,7 @@ final class Follower {
     private var clock: Double = 0, cooldown: Double = 0, nextStretch = 14.0
     private(set) var calm: Double = 0
     private var quiet: [Act: Double] = [:]          // when a small sound may come again
-    private var playFrom = 12.0, playFor = 15.0     // calm: no mouse and no keyboard
+    private var playFrom = 4.0, playFor = 15.0     // calm: no mouse and no keyboard
     private var playCued = false
 
     private var gestures = Gestures()
@@ -197,7 +197,7 @@ final class Follower {
         let rested = calm > 5
         /// The small sounds of a cat that is left alone: each once in a while, and never while you type.
         func murmur(_ a: Act, _ ok: Bool) { if ok, a == .play || anim.act != a, clock > quiet[a] ?? 0 { cue = a; quiet[a] = clock + 45 } }
-        if idle == 0 || m.typed { if calm > 0 { playFrom = .random(in: 11...14); playFor = .random(in: 14...20) }; calm = 0 } else { calm += dt }
+        if idle == 0 || m.typed { if calm > 0 { playFrom = 4; playFor = .random(in: 14...20) }; calm = 0 } else { calm += dt }
         shrink += ((m.small ? 0.62 : 1) - shrink) * CGFloat(1 - exp(-12 * dt))
         let k = size * shrink, act = anim.act
 
@@ -310,7 +310,7 @@ final class Follower {
             if calm < playFrom + playFor { if act != .play { playCued = false }; anim.play(.play) } else { playFrom = calm + .random(in: 8...14); playFor = .random(in: 14...20); anim.play(.sit) }
         }
         else {
-            var base: Act = napDue ? .sleep : (idle > 6 ? .sit : .idle)
+            var base: Act = napDue ? .sleep : (idle > 2 ? .sit : .idle)
             if base == .sit, idle > nextStretch, wish == nil {
                 nextStretch = idle + .random(in: 14...24)
                 let a = rested && calm > 5 && !anim.held ? sittingBreak(m.hour) : .stretch
