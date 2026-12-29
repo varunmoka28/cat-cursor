@@ -14,6 +14,7 @@ struct MouseSample {
     var muted = false, quit = false, woke = false
     var uptime: Double?
     var hidden = false                                    // faded out while you type
+    var order: Act? = nil                                 // a move asked for by the app itself
 }
 
 /// Bounded histories: six clicks, five small reversals, a quarter second of travel and 2.5 s of turning.
@@ -284,6 +285,7 @@ final class Follower {
             if s == .fall { anim.heading = cos(anim.heading) <= 0 ? -2.75 : -0.4; wanted = anim.heading }
             anim.play(s, restart: true); cue = s
         }
+        else if let o = m.order { anim.play(o, restart: true); cue = o }
         else if m.leftClicks > 0 { anim.play(.leftPaw, restart: true); cue = .leftPaw }
         else if m.rightClicks > 0 { anim.play(.rightPaw, restart: true); cue = .rightPaw }
         else if m.otherClicks > 0 { anim.play(.bothPaws, restart: true); cue = .bothPaws }
@@ -345,4 +347,7 @@ final class Follower {
         pos = p; last = pointer ?? p
         gestures = Gestures(); wish = nil; battery = nil; output = nil; workStart = nil
     }
+    /// Moves there without it counting as the mouse moving.
+    func wait(at p: CGPoint) { jump(to: p); idle = 1 }
+    func jump(to p: CGPoint) { pos = p; last = p; trail = nil }
 }

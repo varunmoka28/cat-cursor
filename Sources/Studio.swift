@@ -188,7 +188,7 @@ struct Settings: View {
     @ObservedObject var model: Model
     @Binding var tab: Int
     let preview: (Act) -> Void
-    static let tabs: [(key: String, part: Bit)] = [("edit.coat", .coat), ("edit.face", .pupilSize), ("edit.shape", .ears), ("edit.extras", .extras), ("edit.sticker", .edge), ("tab.cursor", .size)]
+    static let tabs: [(key: String, part: Bit)] = [("edit.coat", .coat), ("edit.face", .pupilSize), ("edit.shape", .ears), ("edit.extras", .extras), ("edit.sticker", .edge), ("tab.cursor", .size), ("tab.breaks", .clock)]
     var body: some View {
         let pic = model.current.animal == .picture, open = pic && (1...3).contains(tab) ? 0 : tab, look = model.look
         VStack(alignment: .leading, spacing: 8) {
@@ -200,7 +200,7 @@ struct Settings: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(L(Self.tabs[open].key)).font(.system(size: 15, weight: .bold)).padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
-                ScrollView { Group { if open == 5 { CursorSettings(model: model, preview: preview) } else { StyleEditor(model: model, tab: open) } }.padding(14) }.id(open)
+                ScrollView { Group { if open == 5 { CursorSettings(model: model, preview: preview) } else if open == 6 { BreakSettings(model: model) } else { StyleEditor(model: model, tab: open) } }.padding(14) }.id(open)
             }.background(RoundedRectangle(cornerRadius: 16).fill(look.card))
         }
     }
@@ -319,6 +319,23 @@ struct Motions: View {
                 }
             }.padding(16)
         }.font(.system(size: 12.5, weight: .medium)).frame(width: 340, height: 430).background(model.look.card).foregroundStyle(.black).preferredColorScheme(.light)
+
+struct BreakSettings: View {
+    @ObservedObject var model: Model
+    private func toggle(_ t: String, _ b: Binding<Bool>) -> some View { Toggle(isOn: b) { Text(L(t)) }.toggleStyle(PlayToggle(look: model.look, style: model.current)) }
+    private func small(_ t: String) -> some View { Text(L(t)).font(.system(size: 11.5)).foregroundStyle(.black.opacity(0.65)).fixedSize(horizontal: false, vertical: true) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            toggle("break.on", $model.breaks); small("break.note")
+            Divider()
+            PlaySlider(label: L("break.every", ["minutes": "\(Int(model.breakEvery))"]), part: .clock, look: model.look, style: model.current, range: 20...120, value: Binding(get: { model.breakEvery }, set: { model.breakEvery = ($0 / 5).rounded() * 5 })).disabled(!model.breaks).opacity(model.breaks ? 1 : 0.45)
+            toggle("break.quiet", $model.quietToday).disabled(!model.breaks)
+            Divider()
+            Button(L("break.try")) { model.onTryBreak?() }.buttonStyle(Pill(look: model.look, fill: .black.opacity(0.08))).disabled(!model.enabled)
+            if !model.enabled { small("break.needsCat") }
+            Divider()
+            small("break.private")
+        }.font(.system(size: 12.5, weight: .medium)).foregroundStyle(.black).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
