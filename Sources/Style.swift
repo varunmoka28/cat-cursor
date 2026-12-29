@@ -30,9 +30,10 @@ enum Accessory: String, Codable, CaseIterable, Identifiable {
 }
 
 /// The tiger artwork has two deliberate palettes for the first reusable skin
-/// family. The value is carried through the existing form uniform so older
-/// style files remain Codable-compatible and the procedural cat still owns
-/// its original colours.
+/// family. Dark cat skins use a high-contrast black-and-white white tiger.
+/// The value is carried through the existing form uniform so older style files
+/// remain Codable-compatible and the procedural cat still owns its original
+/// colours.
 enum TigerPalette: Float {
     case orange = 0
     case black = 1
@@ -69,7 +70,7 @@ struct Style: Codable, Identifiable, Equatable {
     var voice: String? = nil, recording: String? = nil        // a cat's meow: one of Sounds.meows, or a recording of your own, kept when you try another
     var power: Power { get { hero ?? .none } set { hero = newValue == .none ? nil : newValue } }
 
-    /// Dark cat skins evolve into the monochrome tiger artwork. Other cat
+    /// Dark cat skins evolve into the high-contrast white-tiger artwork. Other cat
     /// skins use the existing orange tiger target until more palettes are
     /// authored. Non-cat animals never enter the tiger path.
     var tigerPalette: TigerPalette {

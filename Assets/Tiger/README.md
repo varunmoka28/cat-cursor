@@ -1,11 +1,21 @@
 # Tiger assets
 
 The tiger morph uses `tiger-sdf.png` for the stable silhouette transition and
-`tiger-hero.png` as the colour fallback. Once the morph reaches its target,
-`tiger-actions.png` supplies preloaded walk, run, drag, purr, and fall frames in
-one Metal texture atlas. `tiger-actions.json` describes the atlas rows, timing
-mode, and the shared paw/root anchor. Runtime code never reads individual frame
-files or creates textures in the display loop.
+`tiger-hero.png` as the orange colour fallback. Once the morph reaches its
+target, `tiger-actions.png` supplies preloaded orange walk, run, drag, purr,
+and fall frames in one Metal texture atlas. The dark-cat palette uses
+`tiger-hero-black.png` and `tiger-actions-black.png`, which are high-contrast
+black-and-white white-tiger derivatives of the same verified geometry and
+frame layout. `tiger-actions.json` describes the atlas rows, timing mode, and
+the shared paw/root anchor. Runtime code never reads individual frame files or
+creates textures in the display loop.
+
+The white-tiger files can be regenerated with
+`scripts/make-white-tiger-assets.py`. The transform preserves alpha exactly,
+maps coat shading to a high-key neutral palette, and adds a narrow black ring
+inside the existing silhouette so the face and body stay readable on a white
+desktop. The black filename names the dark-cat input palette, not a dark-gray
+output.
 
 The manifest uses Metal's bottom-left UV origin. The packed PNG is filled
 row-major from its top edge, so the bottom-indexed atlas rows are arranged as

@@ -759,11 +759,11 @@ enum SelfTest {
         check("bundled black tiger action atlas loads", Renderer.shared.tigerBlackActionAssetAvailable)
         check("orange tiger palette has complete assets", Renderer.shared.tigerAssetsAvailable(for: .orange))
         check("black tiger palette has complete assets", Renderer.shared.tigerAssetsAvailable(for: .black))
-        if let orange = Still.image(tigerStyle, evolution: 1), let black = Still.image(blackTigerStyle, evolution: 1),
+        if let orange = Still.image(tigerStyle, evolution: 1, includeEffects: false), let black = Still.image(blackTigerStyle, evolution: 1, includeEffects: false),
            let orangeMean = meanOpaqueChannel(orange), let blackMean = meanOpaqueChannel(black) {
-            check("black tiger artwork is visibly darker than orange", blackMean < orangeMean * 0.72, "black \(blackMean), orange \(orangeMean)")
+            check("white tiger artwork is visibly brighter than orange", blackMean > orangeMean * 1.20 && blackMean > 150, "white \(blackMean), orange \(orangeMean)")
         } else {
-            check("black tiger artwork is visibly darker than orange", false, "preview unavailable")
+            check("white tiger artwork is visibly brighter than orange", false, "preview unavailable")
         }
         let tigerCatalog = TigerAnimationCatalog.shared
         check("tiger action manifest loads", tigerCatalog.loadedManifest && tigerCatalog.frameCount(for: .walk) == 8 && tigerCatalog.frameCount(for: .run) == 8 && tigerCatalog.frameCount(for: .drag) == 6 && tigerCatalog.frameCount(for: .purr) == 8 && tigerCatalog.frameCount(for: .fall) == 12)
