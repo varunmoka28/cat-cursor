@@ -133,6 +133,7 @@ final class Overlay: NSObject {
     func start() {
         guard !running else { return }
         running = true; before = 0; breaks.reset(); visit = nil; greeting = 0; greet = false; typedLast = false; realP = NSEvent.mouseLocation
+        follower.resetForRestart()
         counts = readCounts(); keys = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
         screens = NSScreen.screens.map(\.frame)
         readDate(); follower.morningDay = model.morningDay
@@ -284,6 +285,7 @@ final class Overlay: NSObject {
         if model.hidePointer, script == nil, visit == nil { if tick % 6 == 0 { SystemPointer.hide() } } else { SystemPointer.show() }
         let k = CGFloat(model.size) / 100
         follower.size = k; follower.allowSleep = model.naps && visit == nil; follower.toy = visit == nil ? model.toy : .none; follower.mutedMotions = model.mutedMotions
+        follower.evolutionEnabled = model.current.animal == .cat && Renderer.shared.tigerAssetsAvailable(for: model.current.tigerPalette)
         follower.locateDelay = model.locateDelay
         let wasP = follower.pos
         let morning = follower.morningDay
@@ -305,7 +307,11 @@ final class Overlay: NSObject {
                                  baseScale: k * follower.shrink, locateScale: follower.locateScale)
         if win.frame.size != sz { win.setFrame(CGRect(origin: o, size: sz), display: false) }
         else if o != win.frame.origin { win.setFrameOrigin(o) }
-        cat.render(follower.anim, model.current)
+        let baseScale = max(0.001, k * follower.shrink)
+        let livePawAnchor = V2(originU.x + Float(follower.pawOffset.x / baseScale),
+                               originU.y + Float(follower.pawOffset.y / baseScale))
+        cat.render(follower.anim, model.current, evolution: Float(follower.evolutionProgress), pawAnchor: livePawAnchor, morphHeading: follower.evolutionHeading, tigerMirror: follower.tigerMirrorBlend)
+        let q = k * follower.shrink
         power.step(dt, model.current, follower, k: q, alpha: win.alphaValue)
 
         let showDot = model.showDot && model.hidePointer && !typingHidden && visit == nil
@@ -313,7 +319,8 @@ final class Overlay: NSObject {
         dotWin.setFrameOrigin(CGPoint(x: real.x - 48, y: real.y - 48))
         yarn.step(dt, pointer: real, held: held, catDrag: false)
 
-ours        if l.preferredFrameRateRange.preferred != want { l.preferredFrameRateRange = CAFrameRateRange(minimum: min(15, want), maximum: want == 60 ? 120 : want, preferred: want) }
+        let want = Self.rate(follower.anim.act, idle: follower.idle, still: hypot(follower.pos.x - wasP.x, follower.pos.y - wasP.y) < 0.05 && follower.locateScale < 1.01 && !yarn.moving && !power.showing)
+        if l.preferredFrameRateRange.preferred != want { l.preferredFrameRateRange = CAFrameRateRange(minimum: min(15, want), maximum: want == 60 ? 120 : want, preferred: want) }
     }
 
     var windowNumber: Int { win.windowNumber }

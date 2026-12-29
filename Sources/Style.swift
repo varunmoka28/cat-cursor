@@ -29,6 +29,15 @@ enum Accessory: String, Codable, CaseIterable, Identifiable {
     var label: String { L("wear.\(rawValue)") }
 }
 
+/// The tiger artwork has two deliberate palettes for the first reusable skin
+/// family. The value is carried through the existing form uniform so older
+/// style files remain Codable-compatible and the procedural cat still owns
+/// its original colours.
+enum TigerPalette: Float {
+    case orange = 0
+    case black = 1
+}
+
 /// Everything that makes one character look different from another. Colours are "RRGGBB".
 struct Style: Codable, Identifiable, Equatable {
     var id = UUID().uuidString
@@ -59,6 +68,16 @@ struct Style: Codable, Identifiable, Equatable {
     var hero: Power? = nil          // optional, so styles saved before heroes existed still open
     var voice: String? = nil, recording: String? = nil        // a cat's meow: one of Sounds.meows, or a recording of your own, kept when you try another
     var power: Power { get { hero ?? .none } set { hero = newValue == .none ? nil : newValue } }
+
+    /// Dark cat skins evolve into the monochrome tiger artwork. Other cat
+    /// skins use the existing orange tiger target until more palettes are
+    /// authored. Non-cat animals never enter the tiger path.
+    var tigerPalette: TigerPalette {
+        guard animal == .cat else { return .orange }
+        let c = NSColor(hex: fur).usingColorSpace(.sRGB) ?? .black
+        let luminance = 0.299 * c.redComponent + 0.587 * c.greenComponent + 0.114 * c.blueComponent
+        return luminance < 0.25 ? .black : .orange
+    }
 
     static let builtins: [Style] = [
         Style(id: "midnight"),

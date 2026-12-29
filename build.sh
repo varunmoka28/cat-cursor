@@ -12,6 +12,20 @@ for arch in arm64 x86_64; do
 done
 for p in $pids; do wait $p; done
 lipo -create build/CatCursor-arm64 build/CatCursor-x86_64 -output "$APP/Contents/MacOS/CatCursor"
+cp -R Sounds "$APP/Contents/Resources/"
+mkdir -p "$APP/Contents/Resources/Tiger"
+cp Assets/Tiger/tiger-hero.png "$APP/Contents/Resources/Tiger/"
+cp Assets/Tiger/tiger-hero-black.png "$APP/Contents/Resources/Tiger/"
+cp Assets/Tiger/tiger-sdf.png "$APP/Contents/Resources/Tiger/"
+cp Assets/Tiger/tiger-actions.png "$APP/Contents/Resources/Tiger/"
+cp Assets/Tiger/tiger-actions-black.png "$APP/Contents/Resources/Tiger/"
+cp Assets/Tiger/tiger-actions.json "$APP/Contents/Resources/Tiger/"
+test -s "$APP/Contents/Resources/Tiger/tiger-hero.png"
+test -s "$APP/Contents/Resources/Tiger/tiger-hero-black.png"
+test -s "$APP/Contents/Resources/Tiger/tiger-sdf.png"
+test -s "$APP/Contents/Resources/Tiger/tiger-actions.png"
+test -s "$APP/Contents/Resources/Tiger/tiger-actions-black.png"
+test -s "$APP/Contents/Resources/Tiger/tiger-actions.json"
 
 for s in 16 32 128 256 512; do
   "$APP/Contents/MacOS/CatCursor" --icon $s build/Cat.iconset/icon_${s}x${s}.png &

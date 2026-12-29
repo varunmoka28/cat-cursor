@@ -118,12 +118,27 @@ final class Follower {
     var size: CGFloat = 1                 // points per rig unit
     var allowSleep = true
     var toy = Plaything.none              // what it plays with when nothing happens
+    /// Only cat skins opt into the tiger evolution. The overlay updates this
+    /// when the selected style changes, while tests can keep the default.
+    var evolutionEnabled = true
     private(set) var shrink: CGFloat = 1
     private(set) var locateScale: CGFloat = 1
     private(set) var pawOffset: CGPoint = .zero
     private(set) var idle: Double = 0
     private(set) var gap: CGFloat = 0
-    private(set) var cue: Act?            // set for the one frame when the sound starts
+    private(set) var cue: Act?            // set for the one frame where a move with a sound begins
+    /// The visual morph is a spatial mapping of the existing locate scale.
+    /// It has no second trigger, hold timer or recovery policy.
+    private(set) var evolutionProgress: CGFloat = 0
+    /// The tiger target keeps the direction captured when the locate morph
+    /// starts. A moving pointer may turn the cat while the morph is active,
+    /// but the target artwork must not mirror halfway through one transition.
+    private(set) var evolutionHeading: Float?
+    /// Continuous mirror blend used by the tiger renderer. It keeps the last
+    /// facing side while the pointer is vertical, then eases across the side-on
+    /// boundary so a direction change does not flip on one display frame.
+    private(set) var tigerMirrorBlend: Float = 0
+    private var tigerMirrorTarget: Float = 0
     private var last: CGPoint?
     private var trail: CGPoint?           // dragged behind the pointer like a leash, so the cat faces where it is going
     private var velocity = 0.0
@@ -136,6 +151,9 @@ final class Follower {
     private var wanted: Float = -2.3
     private var downAt: CGPoint?, dragging = false, scrollIdle: Double = 9
     private var reversals: [(at: Double, speed: Double)] = [], dirX: CGFloat = 0, runX: CGFloat = 0, runStart: Double = 0
+    private var dirY: CGFloat = 0, runY: CGFloat = 0, runStartY: Double = 0
+    private var tigerDragLatched = false, tigerDragQuiet = 0.0
+    private var tigerLoco: Act = .walk
     private var clock: Double = 0, cooldown: Double = 0, nextStretch = 14.0
     private(set) var calm: Double = 0
     private var quiet: [Act: Double] = [:]          // when a small sound may come again
@@ -196,6 +214,7 @@ final class Follower {
         lastBreak = a; stretched = stretched || a == .stretch
         return a
     }
+    private var evolutionHandoffDone = false
 
     func step(_ dt: Double, _ m: MouseSample) {
         clock += dt; cooldown -= dt; cue = nil
@@ -211,7 +230,26 @@ final class Follower {
         if idle == 0 || m.typed { if calm > 0 { playFrom = 4; playFor = .random(in: 14...20) }; calm = 0 } else { calm += dt }
         shrink += ((m.small ? 0.62 : 1) - shrink) * CGFloat(1 - exp(-12 * dt))
         let k = size * shrink, act = anim.act
-        let locateAllowed = !m.left && !m.right && !m.other && !m.small
+        // A normal cat drag still cancels locating. Once the tiger is fully
+        // evolved, latch the locate state for a held drag so a slow hand does
+        // not immediately turn the tiger back into a cat. The short quiet
+        // timeout prevents a motionless held button from pinning the target.
+        if !m.left || m.right || m.other {
+            tigerDragLatched = false; tigerDragQuiet = 0
+        } else if evolutionEnabled && evolutionProgress >= 0.995 {
+            tigerDragLatched = true
+        }
+        if tigerDragLatched {
+            if moved > 0.5 { tigerDragQuiet = 0 } else { tigerDragQuiet += dt }
+            if tigerDragQuiet > 0.5 { tigerDragLatched = false }
+        }
+        if tigerDragLatched {
+            // A completed tiger drag is already a valid locate state. Keep it
+            // active even if the preceding pointer sample briefly fell below
+            // the normal speed gate.
+            locateActive = true; locateQuiet = 0; locateCandidate = 0
+        }
+        let locateAllowed = (!m.left && !m.right && !m.other || tigerDragLatched) && !m.small
 
         // Shake: several quick left-right reversals. Speed tells petting from shaking.
         let pointerSpeed = moved / CGFloat(max(0.001, dt))
@@ -224,22 +262,32 @@ final class Follower {
             // A held button or an open menu has priority over locating the pointer.
             // Clear the detector as well, so releasing the button/menu cannot replay
             // a shake assembled from those unrelated frames.
-            runX = 0; dirX = 0; runStart = clock; reversals.removeAll()
+            runX = 0; dirX = 0; runStart = clock
+            runY = 0; dirY = 0; runStartY = clock; reversals.removeAll()
             locateSpeed = 0; locateActivity = 0; locateActive = false; locateQuiet = 0; locateCandidate = 0
         }
         if !locateAllowed || warp {
-            runX = 0; dirX = 0; runStart = clock; reversals.removeAll()
-        } else if dx != 0 {
-            if dx * dirX < 0 {
-                let runTime = clock - runStart
-                if abs(runX) > 14, runTime < 0.6 {
-                    let speed = Double(abs(runX)) / max(0.01, runTime)
-                    reversals.append((clock, speed))
+            runX = 0; dirX = 0; runStart = clock
+            runY = 0; dirY = 0; runStartY = clock; reversals.removeAll()
+        } else {
+            // Count reversals on both axes. The x-only detector sees only two
+            // turns per circle, which can miss the existing five-reversal
+            // threshold. Independent axis crossings keep straight shakes
+            // unchanged and make circular shakes enter the same state machine.
+            func accumulate(_ delta: CGFloat, _ direction: inout CGFloat, _ distance: inout CGFloat, _ started: inout Double) {
+                guard delta != 0 else { return }
+                if delta * direction < 0 {
+                    let runTime = clock - started
+                    if abs(distance) > 14, runTime < 0.6 {
+                        reversals.append((clock, Double(abs(distance)) / max(0.01, runTime)))
+                    }
+                    distance = 0; started = clock
                 }
-                runX = 0; runStart = clock
+                if distance == 0 { started = clock - dt }
+                distance += delta; direction = delta
             }
-            if runX == 0 { runStart = clock - dt }
-            runX += dx; dirX = dx
+            accumulate(dx, &dirX, &runX, &runStart)
+            accumulate(dy, &dirY, &runY, &runStartY)
         }
         reversals.removeAll { clock - $0.at > 1.3 }
 
@@ -280,10 +328,43 @@ final class Follower {
         locateActivity += (targetActivity - locateActivity) * (1 - exp(-dt / activityTau))
         let locateTarget = 1 + CGFloat(locateActivity) * 0.95
         locateScale += (locateTarget - locateScale) * CGFloat(1 - exp(-16 * dt))
+
+        // The locate detector remains the sole source of truth. The 0.68
+        // floor is the detector's active minimum, so the first visible locate
+        // enlargement also reaches the complete tiger target. The rig applies
+        // one spatial smoothstep, while this value follows locateScale
+        // directly so no second time constant can make the form lag or blink.
+        if !evolutionEnabled {
+            // A skin or resource fallback must not leave a stale tiger state
+            // waiting to reappear when the user switches back to a cat.
+            evolutionProgress = 0
+            evolutionHeading = nil
+            evolutionHandoffDone = false
+        }
+        let morphTarget = evolutionEnabled ? max(0, min(1, (locateScale - 1) / (0.95 * 0.68))) : 0
+        // Keep the existing locate state and window scale unchanged. The
+        // visual target is rate-limited so a very fast pointer sample cannot
+        // skip the silhouette stages in a single display interval. This is a
+        // fixed implementation rate, with no second trigger, hold policy or
+        // user-facing parameter. It is deliberately shared by rise and fall
+        // so the tiger returns to the cat with the same smoothness. The rate
+        // is intentionally below the display-rate jump threshold, giving the
+        // black silhouette a visible sequence of intermediate shapes while
+        // leaving locate's trigger and window scale unchanged.
+        // Ease the last spatial interval so the real tiger frame has time to
+        // replace the stable contour over several display samples. This is a
+        // fixed progress curve, not a second trigger or user-facing timer, and
+        // it applies symmetrically while the tiger returns to the cat.
+        let morphRate = (morphTarget > 0.86 || evolutionProgress > 0.86) ? 0.9 : 1.8
+        let morphStep = CGFloat(dt) * morphRate
+        evolutionProgress += max(-morphStep, min(morphStep, morphTarget - evolutionProgress))
         var shake: Act?
         if reversals.count >= 5, cooldown <= 0, !m.left {
             let v = reversals.map(\.speed).reduce(0, +) / Double(reversals.count)
-            shake = v > 1100 ? .fall : .purr
+            // The combined x/y detector gives a circle four crossings per
+            // revolution. A 3 rev/s, 60 pt circle is already the fast class,
+            // while a 1 rev/s, 120 pt circle stays in the purr class.
+            shake = v > 600 ? .fall : .purr
             reversals.removeAll(); cooldown = 3
         }
 
@@ -311,7 +392,55 @@ final class Follower {
             anim.heading = wrapAngle(anim.heading + now)
             anim.turnRate += (now / Float(dt) - anim.turnRate) * Float(1 - exp(-20 * dt))
         } else { anim.turnRate = 0 }
-        let q = paw(anim.heading); pawOffset = q
+        // Keep the visual heading continuous at both ends of the morph. The
+        // target can change direction while the tiger is fully visible, so the
+        // old lock is handed back to the live heading over a short blend
+        // instead of being dropped on one frame. During the tiny final cat
+        // interval, follow the cat's purr/fall spin for a smooth recovery.
+        let spinningAct = act == .fall || act == .purr
+        let catVisualHeading = wrapAngle(anim.heading + (spinningAct ? anim.spin : 0))
+        if evolutionEnabled && evolutionProgress > 0.02 && evolutionProgress < 0.999 {
+            if evolutionHeading == nil { evolutionHeading = catVisualHeading }
+            evolutionHandoffDone = false
+        } else if evolutionEnabled && evolutionProgress >= 0.999 {
+            if !evolutionHandoffDone {
+                if evolutionHeading == nil { evolutionHeading = anim.heading }
+                if let h = evolutionHeading {
+                    let delta = wrapAngle(anim.heading - h)
+                    let blend = Float(1 - exp(-dt / 0.18))
+                    evolutionHeading = wrapAngle(h + delta * blend)
+                    if abs(wrapAngle(anim.heading - evolutionHeading!)) < 0.035 {
+                        evolutionHeading = nil
+                        evolutionHandoffDone = true
+                    }
+                }
+            }
+        } else if evolutionEnabled {
+            // Keep the heading override through the last transparent tiger
+            // samples and blend it toward the cat's live purr/fall heading.
+            // CatView also honors this override when progress reaches zero,
+            // so the procedural spin can finish without a one-frame snap.
+            if let h = evolutionHeading {
+                let delta = wrapAngle(catVisualHeading - h)
+                let blend = Float(1 - exp(-dt / 0.12))
+                evolutionHeading = wrapAngle(h + delta * blend)
+                if abs(wrapAngle(catVisualHeading - evolutionHeading!)) < 0.035 {
+                    evolutionHeading = nil
+                    evolutionHandoffDone = false
+                }
+            } else {
+                evolutionHandoffDone = false
+            }
+        } else {
+            evolutionHeading = nil
+            evolutionHandoffDone = false
+        }
+        let anchorHeading = evolutionHeading ?? anim.heading
+        let q = paw(anchorHeading); pawOffset = q
+        let headingCos = cos(anchorHeading)
+        if headingCos > 0.35 { tigerMirrorTarget = 1 }
+        else if headingCos < -0.35 { tigerMirrorTarget = 0 }
+        tigerMirrorBlend += (tigerMirrorTarget - tigerMirrorBlend) * Float(1 - exp(-dt / 0.08))
         let goal = CGPoint(x: m.p.x - q.x, y: m.p.y - q.y)
         let ex = goal.x - pos.x, ey = goal.y - pos.y, err = hypot(ex, ey)
         gap = dist
@@ -406,6 +535,20 @@ final class Follower {
             }
         }
 
+        // The ordinary cat act remains driven by body speed. The tiger gets a
+        // separate visible locomotion band because the locate effect itself
+        // filters out very slow pointer motion. This keeps walk available in
+        // the lower locate band and prevents entering run from pinning it.
+        if anim.act == .walk || anim.act == .run {
+            if tigerLoco == .run {
+                if locateSpeed < 360 { tigerLoco = .walk }
+            } else if locateSpeed > 420 {
+                tigerLoco = .run
+            }
+            anim.tigerAct = tigerLoco
+        } else {
+            anim.tigerAct = anim.act
+        }
         anim.gait = anim.act == .run ? Float(min(3.4, max(2, unit / 120))) : Float(min(2.6, max(1.1, unit / 55)))
         if m.scroll != 0 { anim.rollSpeed = max(4, min(16, Float(abs(m.scroll)) * 1.1 + 4)) * (m.scroll > 0 ? -1 : 1) }
         anim.step(Float(dt))
@@ -413,10 +556,19 @@ final class Follower {
         if anim.act == .play, !playCued, anim.t >= anim.toy.soundAt { playCued = true; murmur(.play, rested) }
     }
     func jump(to p: CGPoint, pointer: CGPoint? = nil) {
-        pos = p; last = pointer ?? p
+        pos = p; last = pointer ?? p; trail = nil
         gestures = Gestures(); wish = nil; battery = nil; output = nil; workStart = nil
     }
-    /// Moves there without it counting as the mouse moving.
     func wait(at p: CGPoint) { jump(to: p); idle = 1 }
-    func jump(to p: CGPoint) { pos = p; last = p; trail = nil }
+    func resetForRestart() {
+        shrink = 1; locateScale = 1; pawOffset = .zero; idle = 0; gap = 0; cue = nil
+        evolutionProgress = 0; evolutionHeading = nil; tigerMirrorBlend = 0; tigerMirrorTarget = 0
+        locateSpeed = 0; locateActivity = 0; locateActive = false; locateQuiet = 0; locateCandidate = 0
+        tigerDragLatched = false; tigerDragQuiet = 0; tigerLoco = .walk; evolutionHandoffDone = false
+        last = nil; trail = nil; velocity = 0; reversals.removeAll(); dirX = 0; runX = 0; dirY = 0; runY = 0
+        downAt = nil; dragging = false; scrollIdle = 9; cooldown = 0
+        anim.play(.idle, restart: true)
+    }
+
+    func jump(to p: CGPoint) { pos = p; last = p }
 }

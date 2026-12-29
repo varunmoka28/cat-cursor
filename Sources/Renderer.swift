@@ -1,12 +1,13 @@
 import AppKit
 import Metal
+import MetalKit
 import QuartzCore
 
 private let shaderSource = """
 #include <metal_stdlib>
 using namespace metal;
 struct Prim { float4 a, b, sh, up, info; };
-struct U { float4 view, headC, headF, headL, headU, fur, fur2, eye, pupil, outline, line, inner, acc, p1, p2, p3; };
+struct U { float4 view, headC, headF, headL, headU, fur, fur2, eye, pupil, outline, line, inner, acc, p1, p2, p3, form, tiger, tiger2, tigerAction, tigerAction2; };
 struct V { float4 pos [[position]]; };
 vertex V vs(uint i [[vertex_id]]) { float2 p = float2((i << 1) & 2, i & 2); V o; o.pos = float4(p * 2 - 1, 0, 1); return o; }
 
@@ -25,7 +26,7 @@ static float smin(float a, float b, float k) { if (k < .01) return min(a, b); fl
 static float cover(float d, float aa) { return clamp(.5 - d / aa, 0.0, 1.0); }
 static float hash(float2 p) { return fract(sin(dot(p, float2(41.3, 289.1))) * 43758.5); }
 
-static float4 shade(float2 at, constant U &u, constant Prim *pr) {
+static float4 shade(float2 at, constant U &u, constant Prim *pr, texture2d<float> tigerTex, texture2d<float> tigerSDFTex, texture2d<float> tigerActionTex, sampler tigerSampler) {
     float s = u.view.x, aa = 1.3 / s;
     float2 p = float2(at.x, u.view.y - at.y) / s;
     int n = int(u.view.z);
@@ -194,13 +195,187 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     float4 c = float4(0, 0, 0, max(shadow, halo));
     c = c * (1 - rim) + float4(u.outline.rgb, 1) * rim;
     c = c * (1 - inside) + float4(col, 1) * inside;
+
+    // The tiger target lives in the same fragment pass as the cat. The
+    // transition is a single signed-distance field, rather than a vertical
+    // reveal or a colour cross-fade between two complete characters. The
+    // silhouette is formed first. The coloured hero is sampled only after
+    // the tiger contour has settled.
+    if (u.form.w > 0.5 && u.form.x > 0.0001) {
+        float2 local = p - u.tiger.xy;
+        // The tiger is deliberately locked to the world anchor during the
+        // morph. tiger2 is retained in the uniform layout for compatibility,
+        // but no action rotation or squash is applied to this path.
+        float2 q = local;
+        // The near front paw in tiger-hero.png is centered at about 62.5% of
+        // the source width. Keeping that point at q=(0,0) makes the real paw
+        // sit on the same live pointer anchor in both mirrored views.
+        float2 uvLeft = float2(.625 - q.x / u.tiger.z, .015 + q.y / u.tiger.w);
+        float2 uvRight = float2(.625 + q.x / u.tiger.z, .015 + q.y / u.tiger.w);
+        bool inLeft = uvLeft.x >= 0 && uvLeft.x <= 1 && uvLeft.y >= 0 && uvLeft.y <= 1;
+        bool inRight = uvRight.x >= 0 && uvRight.x <= 1 && uvRight.y >= 0 && uvRight.y <= 1;
+        // Avoid sampling outside the target's box. The base level is used for
+        // the cursor-sized target so generated mip alpha cannot create a seam.
+        float4 tigerLeft = float4(0.0);
+        float4 tigerRight = float4(0.0);
+        float4 actionLeft = float4(0.0);
+        float4 actionRight = float4(0.0);
+        // Outside the hero box is outside the signed-distance field. Its
+        // encoded value is zero, which decodes to a positive distance.
+        float4 sdfLeft = float4(0.0);
+        float4 sdfRight = float4(0.0);
+        if (inLeft) {
+            tigerLeft = tigerTex.sample(tigerSampler, clamp(uvLeft, 0.0, 1.0), level(0.0));
+            if (u.form.z > .5) sdfLeft = tigerSDFTex.sample(tigerSampler, clamp(uvLeft, 0.0, 1.0), level(0.0));
+        }
+        if (inRight) {
+            tigerRight = tigerTex.sample(tigerSampler, clamp(uvRight, 0.0, 1.0), level(0.0));
+            if (u.form.z > .5) sdfRight = tigerSDFTex.sample(tigerSampler, clamp(uvRight, 0.0, 1.0), level(0.0));
+        }
+        // Begin the real action-frame handoff once the tiger silhouette is
+        // established. The eased blend below keeps the first action samples
+        // subtle and gives the final frame a clean handoff.
+        bool hasAction = u.tigerAction2.z > .5 && u.form.x > .94;
+        if (hasAction) {
+            // The atlas cell is already normalized. The same canvas size and
+            // anchor as the hero are used, so an action frame replaces the
+            // hero in place without a second layer or a geometric fake.
+            // Atlas cells are square. Use one unit scale for both axes so a
+            // frame is never vertically squashed to fit the hero's 150x137
+            // rectangular box.
+            float actionCellSize = u.tiger.z * max(.1, u.tigerAction2.w);
+            float2 cellLeft = u.tigerAction2.xy + float2(-q.x / actionCellSize, q.y / actionCellSize);
+            float2 cellRight = u.tigerAction2.xy + float2(q.x / actionCellSize, q.y / actionCellSize);
+            // Keep bilinear filtering inside the selected cell. Both mirrored
+            // samples are available so a near-vertical heading can cross-fade
+            // over a short band instead of flipping the complete tiger in one
+            // frame.
+            bool inActionLeft = all(cellLeft >= 0.0) && all(cellLeft <= 1.0);
+            bool inActionRight = all(cellRight >= 0.0) && all(cellRight <= 1.0);
+            float2 inset = float2(.5 / 384.0);
+            if (inActionLeft) {
+                float2 actionUV = u.tigerAction.xy + clamp(cellLeft, inset, 1.0 - inset) * u.tigerAction.zw;
+                actionLeft = tigerActionTex.sample(tigerSampler, actionUV, level(0.0));
+            }
+            if (inActionRight) {
+                float2 actionUV = u.tigerAction.xy + clamp(cellRight, inset, 1.0 - inset) * u.tigerAction.zw;
+                actionRight = tigerActionTex.sample(tigerSampler, actionUV, level(0.0));
+            }
+        }
+        float leftAlpha = inLeft ? tigerLeft.a : 0.0;
+        float rightAlpha = inRight ? tigerRight.a : 0.0;
+        // Keep sampled colours straight until the final shape composition.
+        // The render target is composited as premultiplied RGBA, so applying
+        // alpha here and again below would darken every translucent edge.
+        tigerLeft.a = leftAlpha;
+        tigerRight.a = rightAlpha;
+        // Lock the starting direction for the entire morph. This avoids the
+        // previous two-image cross-fade and keeps a moving pointer from
+        // exposing two mirrored bodies in one frame.
+        // tiger2.w is a continuous mirror blend. Rig.swift widens the blend
+        // around the side-on heading so the mirror never changes abruptly.
+        float turnBlend = clamp(u.tiger2.w, 0.0, 1.0);
+        float4 tiger = mix(tigerLeft, tigerRight, turnBlend);
+        float4 action = mix(actionLeft, actionRight, turnBlend);
+        float sdfValue = mix(sdfLeft.r, sdfRight.r, turnBlend);
+        // tiger-sdf.png stores signed distance in 0...1. Its 128 source-pixel
+        // range maps to 37.5 canvas units at the fixed tiger size.
+        // The renderer's SDF convention is negative inside. The generated
+        // asset stores positive distance inside, so invert it at decode time.
+        float dTiger = (.5 - sdfValue) * 75.0;
+        // The 512px SDF is sampled at cursor scale. A small transitional
+        // dilation closes sub-pixel gaps at the tail root while the silhouette
+        // is changing. The final stage still uses the exact undilated target.
+        float dMorphTiger = dTiger - 2.5;
+        float morphAvailable = u.form.w > .5 ? 1.0 : 0.0;
+        // The silhouette uses twelve connected control silhouettes. Each of
+        // the eleven intervals is a small, continuous signed-distance change
+        // from the cat toward the tiger. The denser control path matters here
+        // because the black-outline portion is the most visible part of the
+        // evolution. There is no circular bridge shape and no second
+        // character to cross-fade, so every display frame contains one
+        // connected shadow.
+        float x = clamp(u.form.x, 0.0, 1.0);
+        float keyProgress = x * morphAvailable;
+        float keyPosition = keyProgress * 11.0;
+        float keyIndex = floor(keyPosition);
+        float keyMix = smoothstep(0.0, 1.0, fract(keyPosition));
+        // These are deliberately non-uniform. The early stages keep the
+        // familiar cat mass while the shoulders and muzzle begin to move.
+        // The later stages spend more time on the tiger head, legs and tail
+        // before the colour handoff. This gives the eye several real,
+        // recognizable black-silhouette frames instead of one fast jump.
+        float dK1 = mix(D, dMorphTiger, .07);
+        float dK2 = mix(D, dMorphTiger, .14);
+        float dK3 = mix(D, dMorphTiger, .22);
+        float dK4 = mix(D, dMorphTiger, .31);
+        float dK5 = mix(D, dMorphTiger, .41);
+        float dK6 = mix(D, dMorphTiger, .52);
+        float dK7 = mix(D, dMorphTiger, .63);
+        float dK8 = mix(D, dMorphTiger, .73);
+        float dK9 = mix(D, dMorphTiger, .82);
+        float dK10 = mix(D, dMorphTiger, .91);
+        float dK11 = dTiger;
+        float dShape = D;
+        if (keyIndex < 1.0) dShape = mix(D, dK1, keyMix);
+        else if (keyIndex < 2.0) dShape = mix(dK1, dK2, keyMix);
+        else if (keyIndex < 3.0) dShape = mix(dK2, dK3, keyMix);
+        else if (keyIndex < 4.0) dShape = mix(dK3, dK4, keyMix);
+        else if (keyIndex < 5.0) dShape = mix(dK4, dK5, keyMix);
+        else if (keyIndex < 6.0) dShape = mix(dK5, dK6, keyMix);
+        else if (keyIndex < 7.0) dShape = mix(dK6, dK7, keyMix);
+        else if (keyIndex < 8.0) dShape = mix(dK7, dK8, keyMix);
+        else if (keyIndex < 9.0) dShape = mix(dK8, dK9, keyMix);
+        else if (keyIndex < 10.0) dShape = mix(dK9, dK10, keyMix);
+        else if (keyIndex < 11.0) dShape = mix(dK10, dK11, keyMix);
+        else dShape = dTiger;
+        // The low-resolution target SDF can lose the hero's narrow tail base
+        // for one late interval. Keep that one structural joint connected,
+        // then retire the bridge before the exact final target is shown.
+        float tailSide = turnBlend > .5 ? -1.0 : 1.0;
+        // The generated SDF has a narrow tail root at cursor scale. Keep a
+        // small transitional bridge for the last fraction of the silhouette
+        // change. It fades before the final sampled hero, so it cannot alter
+        // the finished tiger.
+        float dTailBridge = cone(p, u.tiger.xy + float2(tailSide * 42.0, 52.0), u.tiger.xy + float2(tailSide * 66.0, 63.0), 7.0, 5.0);
+        float bridgeOn = smoothstep(.72, .80, x) * (1.0 - smoothstep(.95, .995, x));
+        dShape = min(dShape, dTailBridge + (1.0 - bridgeOn) * 100.0);
+        float shapeAlpha = cover(dShape, aa);
+        // Keep the full black silhouette on screen through the final shape
+        // stages. Colour starts only after the tiger outline is recognizable.
+        float colourProgress = smoothstep(.88, .995, x) * morphAvailable;
+        float silhouetteGate = smoothstep(.05, .13, x) * morphAvailable;
+        float3 silhouette = mix(u.fur.rgb, u.fur2.rgb, .18);
+        // The real frame takes over only after the contour is stable. Follower
+        // slows the final spatial interval so this handoff has several display
+        // samples even though it still shares the existing locate progress.
+        float actionBlend = hasAction ? smoothstep(.94, 1.0, x) : 0.0;
+        float3 targetBody = mix(tiger.rgb, action.rgb, actionBlend);
+        float3 body = mix(silhouette, targetBody, colourProgress);
+        // The atlas frame is a complete character silhouette. Once the
+        // action handoff begins, fade from the morph SDF to the frame's own
+        // alpha instead of multiplying it by the hero SDF. The latter cuts
+        // off moving paws and tails and leaves transparent holes inside the
+        // action frame.
+        float finalAlpha = mix(shapeAlpha, action.a, actionBlend);
+        float rimAlpha = cover(dShape - u.p1.y, aa) * (1.0 - colourProgress);
+        // Compose the silhouette as premultiplied RGBA. A zero-alpha pixel
+        // must also have zero RGB, otherwise the transparent Metal window can
+        // produce a pale rectangle or halo over the desktop.
+        float composedAlpha = finalAlpha + rimAlpha * (1.0 - finalAlpha);
+        float3 shapeRGB = body * finalAlpha + u.outline.rgb * rimAlpha * (1.0 - finalAlpha);
+        float4 shape = float4(shapeRGB, composedAlpha);
+        // This is one silhouette field at every stage. The old cat colour and
+        // all cat facial details are retired before the tiger contour moves.
+        c = mix(c, shape, silhouetteGate);
+    }
     return c;
 }
 // Coat markings have hard edges, so pixels where the colour changes are drawn from four samples.
-fragment float4 fs(V in [[stage_in]], constant U &u [[buffer(0)]], constant Prim *pr [[buffer(1)]]) {
-    float4 c = shade(in.pos.xy, u, pr); float3 e = fwidth(c.rgb);
+fragment float4 fs(V in [[stage_in]], constant U &u [[buffer(0)]], constant Prim *pr [[buffer(1)]], texture2d<float> tigerTex [[texture(0)]], texture2d<float> tigerSDFTex [[texture(1)]], texture2d<float> tigerActionTex [[texture(2)]], sampler tigerSampler [[sampler(0)]]) {
+    float4 c = shade(in.pos.xy, u, pr, tigerTex, tigerSDFTex, tigerActionTex, tigerSampler); float3 e = fwidth(c.rgb);
     if (max(e.x, max(e.y, e.z)) < .06) return c;
-    return (shade(in.pos.xy + float2(-.125, -.375), u, pr) + shade(in.pos.xy + float2(.375, -.125), u, pr) + shade(in.pos.xy + float2(-.375, .125), u, pr) + shade(in.pos.xy + float2(.125, .375), u, pr)) * .25;
+    return (shade(in.pos.xy + float2(-.125, -.375), u, pr, tigerTex, tigerSDFTex, tigerActionTex, tigerSampler) + shade(in.pos.xy + float2(.375, -.125), u, pr, tigerTex, tigerSDFTex, tigerActionTex, tigerSampler) + shade(in.pos.xy + float2(-.375, .125), u, pr, tigerTex, tigerSDFTex, tigerActionTex, tigerSampler) + shade(in.pos.xy + float2(.125, .375), u, pr, tigerTex, tigerSDFTex, tigerActionTex, tigerSampler)) * .25;
 }
 """
 
@@ -209,10 +384,36 @@ final class Renderer {
     let device: MTLDevice
     private let queue: MTLCommandQueue
     private let pipe: MTLRenderPipelineState
+    private let tigerTexture: MTLTexture?
+    private let tigerBlackTexture: MTLTexture?
+    private let tigerSDFTexture: MTLTexture?
+    private let tigerActionTexture: MTLTexture?
+    private let tigerBlackActionTexture: MTLTexture?
+    private let tigerSampler: MTLSamplerState
+    private let emptyTexture: MTLTexture
 
     private init() {
         guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue() else { fatalError("Metal is not available on this Mac") }
         device = d; queue = q
+        let sd = MTLSamplerDescriptor()
+        sd.minFilter = .linear; sd.magFilter = .linear; sd.mipFilter = .linear
+        sd.sAddressMode = .clampToEdge; sd.tAddressMode = .clampToEdge
+        guard let sampler = d.makeSamplerState(descriptor: sd) else { fatalError("Metal sampler is not available") }
+        tigerSampler = sampler
+        let emptyDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 1, height: 1, mipmapped: false)
+        emptyDesc.usage = [.shaderRead]; emptyDesc.storageMode = .shared
+        guard let empty = d.makeTexture(descriptor: emptyDesc) else { fatalError("Metal fallback texture is not available") }
+        emptyTexture = empty
+        tigerTexture = Self.loadTigerTexture(device: d, name: "tiger-hero", environmentKey: "CATCURSOR_TIGER_ASSET")
+        tigerBlackTexture = Self.loadTigerTexture(device: d, name: "tiger-hero-black", environmentKey: "CATCURSOR_TIGER_BLACK_ASSET")
+        tigerSDFTexture = Self.loadTigerSDFTexture(device: d)
+        tigerActionTexture = Self.loadTigerActionTexture(device: d, name: TigerAnimationCatalog.shared.atlasName, environmentKey: "CATCURSOR_TIGER_ACTIONS")
+        tigerBlackActionTexture = Self.loadTigerActionTexture(device: d, name: "tiger-actions-black", environmentKey: "CATCURSOR_TIGER_BLACK_ACTIONS")
+        if tigerTexture == nil { print("[CatCursor] tiger texture unavailable, using the procedural cat fallback") }
+        if tigerBlackTexture == nil { print("[CatCursor] black tiger texture unavailable, dark skins will use the procedural cat fallback") }
+        if tigerSDFTexture == nil { print("[CatCursor] tiger SDF unavailable, disabling the tiger target") }
+        if tigerActionTexture == nil { print("[CatCursor] tiger action atlas unavailable, using the static tiger fallback") }
+        if tigerBlackActionTexture == nil { print("[CatCursor] black tiger action atlas unavailable, dark skins will use the procedural cat fallback") }
         do {
             let lib = try d.makeLibrary(source: shaderSource, options: nil)
             let pd = MTLRenderPipelineDescriptor()
@@ -222,6 +423,58 @@ final class Renderer {
         } catch { fatalError("Shader: \(error)") }
     }
 
+    private static func loadTigerTexture(device: MTLDevice, name: String, environmentKey: String) -> MTLTexture? {
+        var urls: [URL] = []
+        if let explicit = ProcessInfo.processInfo.environment[environmentKey], !explicit.isEmpty {
+            urls.append(URL(fileURLWithPath: explicit))
+        } else if let bundled = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "Tiger") { urls.append(bundled) }
+        let loader = MTKTextureLoader(device: device)
+        let options: [MTKTextureLoader.Option: Any] = [
+            .origin: MTKTextureLoader.Origin.bottomLeft,
+            .SRGB: false,
+            .generateMipmaps: true
+        ]
+        var seen = Set<String>()
+        for url in urls where seen.insert(url.standardizedFileURL.path).inserted {
+            if let texture = try? loader.newTexture(URL: url, options: options) { return texture }
+        }
+        return nil
+    }
+
+    private static func loadTigerSDFTexture(device: MTLDevice) -> MTLTexture? {
+        var urls: [URL] = []
+        if let explicit = ProcessInfo.processInfo.environment["CATCURSOR_TIGER_SDF"], !explicit.isEmpty {
+            urls.append(URL(fileURLWithPath: explicit))
+        } else if let bundled = Bundle.main.url(forResource: "tiger-sdf", withExtension: "png", subdirectory: "Tiger") { urls.append(bundled) }
+        let loader = MTKTextureLoader(device: device)
+        let options: [MTKTextureLoader.Option: Any] = [.origin: MTKTextureLoader.Origin.bottomLeft, .SRGB: false, .generateMipmaps: true]
+        var seen = Set<String>()
+        for url in urls where seen.insert(url.standardizedFileURL.path).inserted {
+            if let texture = try? loader.newTexture(URL: url, options: options) { return texture }
+        }
+        return nil
+    }
+
+    private static func loadTigerActionTexture(device: MTLDevice, name: String, environmentKey: String) -> MTLTexture? {
+        var urls: [URL] = []
+        if let explicit = ProcessInfo.processInfo.environment[environmentKey], !explicit.isEmpty {
+            urls.append(URL(fileURLWithPath: explicit))
+        } else if let bundled = Bundle.main.url(forResource: name.replacingOccurrences(of: ".png", with: ""), withExtension: "png", subdirectory: "Tiger") {
+            urls.append(bundled)
+        }
+        let loader = MTKTextureLoader(device: device)
+        let options: [MTKTextureLoader.Option: Any] = [
+            .origin: MTKTextureLoader.Origin.bottomLeft,
+            .SRGB: false,
+            .generateMipmaps: true
+        ]
+        var seen = Set<String>()
+        for url in urls where seen.insert(url.standardizedFileURL.path).inserted {
+            if let texture = try? loader.newTexture(URL: url, options: options) { return texture }
+        }
+        return nil
+    }
+
     private func encode(_ f: RigFrame, to tex: MTLTexture, scale: Float, offset: V2 = V2()) -> MTLCommandBuffer? {
         guard let cb = queue.makeCommandBuffer() else { return nil }
         let rp = MTLRenderPassDescriptor()
@@ -229,17 +482,30 @@ final class Renderer {
         guard let e = cb.makeRenderCommandEncoder(descriptor: rp) else { return nil }
         var u = f.u, prims = f.prims
         u.view.x = scale; u.view.y = Float(tex.height)
+        let black = f.tigerPalette == .black
+        let hero = black ? tigerBlackTexture : tigerTexture
+        let actionAtlas = black ? tigerBlackActionTexture : tigerActionTexture
+        let tigerShapeAssets = hero != nil && tigerSDFTexture != nil
+        let tigerMotionAssets = tigerShapeAssets && actionAtlas != nil
+        u.form.z = tigerShapeAssets ? 1 : 0
+        u.form.w = tigerMotionAssets ? 1 : 0
+        u.tigerAction2.z = actionAtlas == nil ? 0 : u.tigerAction2.z
         if offset != V2() {
             for i in prims.indices {
                 prims[i].a.x -= offset.x; prims[i].a.y -= offset.y; prims[i].b.x -= offset.x; prims[i].b.y -= offset.y
                 prims[i].sh -= SIMD4(offset.x, offset.y, offset.x, offset.y)
             }
             u.headC.x -= offset.x; u.headC.y -= offset.y
+            u.tiger.x -= offset.x; u.tiger.y -= offset.y
         }
         e.setRenderPipelineState(pipe)
         e.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
         let buf = device.makeBuffer(bytes: prims, length: MemoryLayout<Prim>.stride * prims.count, options: .storageModeShared)
         e.setFragmentBuffer(buf, offset: 0, index: 1)
+        e.setFragmentTexture(hero ?? emptyTexture, index: 0)
+        e.setFragmentTexture(tigerSDFTexture ?? emptyTexture, index: 1)
+        e.setFragmentTexture(actionAtlas ?? emptyTexture, index: 2)
+        e.setFragmentSamplerState(tigerSampler, index: 0)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         e.endEncoding()
         return cb
@@ -249,6 +515,18 @@ final class Renderer {
         guard layer.drawableSize.width > 1, let dr = layer.nextDrawable(),
               let cb = encode(f, to: dr.texture, scale: Float(layer.drawableSize.width) / canvasW) else { return }
         cb.present(dr); cb.commit()
+    }
+
+    var tigerAssetAvailable: Bool { tigerTexture != nil }
+    var tigerBlackAssetAvailable: Bool { tigerBlackTexture != nil }
+    var tigerSDFAssetAvailable: Bool { tigerSDFTexture != nil }
+    var tigerActionAssetAvailable: Bool { tigerActionTexture != nil }
+    var tigerBlackActionAssetAvailable: Bool { tigerBlackActionTexture != nil }
+
+    func tigerAssetsAvailable(for palette: TigerPalette) -> Bool {
+        let hero = palette == .black ? tigerBlackTexture : tigerTexture
+        let actions = palette == .black ? tigerBlackActionTexture : tigerActionTexture
+        return hero != nil && tigerSDFTexture != nil && actions != nil
     }
 
     /// Still picture. `crop` is in canvas units (origin bottom left).
@@ -265,5 +543,21 @@ final class Renderer {
         guard let p = CGDataProvider(data: Data(data) as CFData) else { return nil }
         return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), provider: p, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+
+    /// Developer-only GPU timing probe. The live app never calls this path.
+    func gpuTimes(_ f: RigFrame, scale: Float, frames: Int) -> [Double] {
+        let w = max(1, Int(canvasW * scale)), h = max(1, Int(canvasH * scale))
+        let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+        td.usage = [.renderTarget]; td.storageMode = device.hasUnifiedMemory ? .shared : .managed
+        guard let tex = device.makeTexture(descriptor: td) else { return [] }
+        var times: [Double] = []; times.reserveCapacity(frames)
+        for _ in 0..<frames {
+            guard let cb = encode(f, to: tex, scale: scale) else { continue }
+            cb.commit(); cb.waitUntilCompleted()
+            let ms = (cb.gpuEndTime - cb.gpuStartTime) * 1000
+            if ms.isFinite && ms > 0 { times.append(ms) }
+        }
+        return times
     }
 }

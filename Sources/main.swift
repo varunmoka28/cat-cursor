@@ -66,6 +66,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel = p; p.makeKeyAndOrderFront(nil); DispatchQueue.main.async { p.makeFirstResponder(nil); b.highlight(self.panel != nil) }      // no ring around the first slider until Tab is pressed
     }
     @objc func toggle() { model.enabled.toggle() }
+    @objc func normalMouse() { model.enabled = false }
     @objc func yarn() { overlay.yarn.present ? overlay.yarn.remove() : overlay.yarn.toss(from: NSEvent.mouseLocation) }
 
     @objc func openStudio() {
@@ -93,6 +94,16 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 }
 
 let args = CommandLine.arguments
+if let i = args.firstIndex(of: "--gpuprobe"), args.count > i + 1 { SelfTest.gpuProbe(args[i + 1]); exit(0) }
+if args.contains("--fallbacktest") { exit(SelfTest.fallbackTest() ? 0 : 1) }
+if args.contains("--palettefallbacktest") { exit(SelfTest.paletteFallbackTest() ? 0 : 1) }
+if let i = args.firstIndex(of: "--morphdetail"), args.count > i + 1 { SelfTest.morphDetail(args[i + 1]); exit(0) }
+if let i = args.firstIndex(of: "--morphtimeline"), args.count > i + 1 { SelfTest.morphTimeline(args[i + 1]); exit(0) }
+if let i = args.firstIndex(of: "--tigercov"), args.count > i + 1 { SelfTest.tigerCoverage(args[i + 1]); exit(0) }
+if let i = args.firstIndex(of: "--tigeractions"), args.count > i + 1 { SelfTest.tigerActions(args[i + 1]); exit(0) }
+if let i = args.firstIndex(of: "--morphcov"), args.count > i + 1 { SelfTest.morphCoverage(args[i + 1]); exit(0) }
+if let i = args.firstIndex(of: "--morphstage"), args.count > i + 3 { SelfTest.morphSingle(Float(args[i + 1])!, Float(args[i + 2])!, args[i + 3]); exit(0) }
+if let i = args.firstIndex(of: "--morphsheet"), args.count > i + 1 { SelfTest.morphSheet(args[i + 1]); exit(0) }
 if let i = args.firstIndex(of: "--sheet"), args.count > i + 1 { Still.sheet(args[i + 1]); exit(0) }
 if let i = args.firstIndex(of: "--heroes"), args.count > i + 1 { Still.heroes(args[i + 1]); exit(0) }
 if let i = args.firstIndex(of: "--motions") { guard args.count > i + 1 else { exit(2) }; Still.motions(args[i + 1]); exit(0) }

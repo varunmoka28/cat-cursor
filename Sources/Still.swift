@@ -2,10 +2,11 @@ import AppKit
 
 /// Still pictures: gallery thumbnails, app icon, menu bar icon, test sheets.
 enum Still {
-    static func image(_ s: Style, act: Act = .idle, t: Float = 0, heading: Float = -2.3, scale: CGFloat = 2, crop: CGRect = CGRect(x: 0, y: 0, width: 240, height: 220), shadow: Float = 1, bones: Bool = false, tweak: ((inout Pose) -> Void)? = nil) -> CGImage? {
+    static func image(_ s: Style, act: Act = .idle, t: Float = 0, heading: Float = -2.3, scale: CGFloat = 2, crop: CGRect = CGRect(x: 0, y: 0, width: 240, height: 220), shadow: Float = 1, bones: Bool = false, evolution: Float = 0, includeEffects: Bool = true, tweak: ((inout Pose) -> Void)? = nil) -> CGImage? {
         let w = Int(crop.width * scale), h = Int(crop.height * scale)
         guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         let a = Animator(); a.heading = heading
+        a.tigerAct = act
         if act == .walk { a.gait = 1.6 } else if act == .run { a.gait = 2.6 }
         a.play(act); a.seek(t)
         c.scaleBy(x: scale, y: scale); c.translateBy(x: -crop.minX, y: -crop.minY)
@@ -14,10 +15,18 @@ enum Still {
             c.draw(g, in: CGRect(x: 120 - 60, y: 46, width: 120, height: 120))
             return c.makeImage()
         }
-        var p = a.pose; tweak?(&p)
-        let f = buildRig(p, style: s, heading: heading + a.spin, eyes: a.eyes, spinner: act == .loading ? frac(t) : -1, time: t, shadow: shadow, wind: a.wind)
+        let canMorph = s.animal == .cat && Renderer.shared.tigerAssetsAvailable(for: s.tigerPalette)
+        let visualEvolution = canMorph ? evolution : 0
+        let poseNeutral = smooth((visualEvolution - 0.08) / 0.16)
+        var p = Pose.interpolated(a.pose, Pose(), poseNeutral); tweak?(&p)
+        let catHeading = visualEvolution > 0.02 && visualEvolution < 0.999 ? heading : (visualEvolution > 0 ? heading : heading + a.spin)
+        let catalog = TigerAnimationCatalog.shared
+        let tigerFrame = canMorph && visualEvolution >= 0.94
+            ? catalog.frame(for: a.tigerAct, phase: a.phase, time: a.t, fallbackTime: a.time)
+            : nil
+        let f = buildRig(p, style: s, heading: catHeading, eyes: a.eyes, spinner: act == .loading ? frac(t) : -1, time: t, shadow: shadow, evolution: visualEvolution, tigerHeading: heading, tigerRotation: 0, tigerFrame: tigerFrame, wind: a.wind)
         if let g = Renderer.shared.image(f, crop: crop, scale: scale) { c.draw(g, in: crop) }
-        Effects.draw(c, a, f, s, bones: bones)
+        if includeEffects { Effects.draw(c, a, f, s, bones: bones) }
         return c.makeImage()
     }
 

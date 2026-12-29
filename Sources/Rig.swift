@@ -21,6 +21,18 @@ struct Uniforms {
     var p1 = SIMD4<Float>()         // pattern, outline width, eye mode, eye open
     var p2 = SIMD4<Float>()         // mouth, spinner (-1 = none), nose, eye size
     var p3 = SIMD4<Float>()         // shadow alpha, pupil size, animal, unused
+    // form.x is the existing locate-derived evolution progress. Renderer sets
+    // z/w after selecting the palette-specific SDF and action resources.
+    var form = SIMD4<Float>()       // progress, turn rate, SDF available, all target assets available
+    // tiger is the texture anchor in canvas units followed by its width/height.
+    var tiger = SIMD4<Float>()      // anchor x, anchor y, width, height
+    // tiger2 keeps the target anchor fixed. The final component is a smooth
+    // mirror blend around the side-on heading.
+    var tiger2 = SIMD4<Float>()     // reserved rotation, scale x, scale y, mirror blend
+    // tigerAction is the selected atlas UV rectangle. tigerAction2 stores the
+    // normalized frame anchor and a validity flag.
+    var tigerAction = SIMD4<Float>()
+    var tigerAction2 = SIMD4<Float>()
 }
 enum Part: Float { case body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle }
 
@@ -29,12 +41,16 @@ struct RigFrame {
     var u = Uniforms()
     var head = V2(), earTop = V2(), paw = V2()
     var bones: [[V2]] = []
+    /// Palette chosen from the Style. Kept outside the Metal uniform block so
+    /// adding a second artwork set cannot change the existing p3 contract.
+    var tigerPalette: TigerPalette = .orange
 }
 
 func projectGround(_ x: Float, _ y: Float) -> V2 { V2(x, y * camS) }
 
-func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinner: Float, time: Float, shadow: Float = 1, wind: Float = 0) -> RigFrame {
+func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinner: Float, time: Float, shadow: Float = 1, evolution: Float = 0, tigerAnchor: V2? = nil, tigerHeading: Float? = nil, tigerRotation: Float = 0, tigerTurnRate: Float = 0, tigerFrame: TigerFrameSpec? = nil, tigerMirror: Float? = nil) -> RigFrame {
     var out = RigFrame()
+    out.tigerPalette = s.tigerPalette
     let ch = cos(heading), sh = sin(heading)
     let cx = cos(pose.rollX), sx = sin(pose.rollX), cy = cos(pose.rollY), sy = sin(pose.rollY)
     let pivot: Float = 23
@@ -202,6 +218,43 @@ func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinn
     out.earTop = V2(hc.x, max(e1.y, e2.y))
     let lead = clamp01((pose.fr.x - pose.fl.x) / 12 + 0.5)
     out.paw = flat(simd_mix(pose.fl, pose.fr, V3(repeating: lead)) + V3(5, 0, -4))
+    // The tiger is a separate target image, so its paw anchor is explicit and
+    // independent from the cat's procedural silhouette. Live rendering passes
+    // the follower's pointer anchor. Still images use the rig paw as a stable
+    // deterministic fallback.
+    // imageFile is ignored when a saved style is switched back to Cat. The
+    // selected animal remains the authoritative skin type for evolution.
+    let tigerProgress = s.animal == .cat ? clamp01(evolution) : 0
+    let anchor = tigerAnchor ?? out.paw
+    // Keep the complete target inside the 240-unit canvas in both mirrored
+    // directions while leaving the front paw on the same live anchor.
+    let tigerWidth: Float = 150, tigerHeight: Float = 137
+    // The tiger silhouette and hero are fixed to the shared paw anchor. The
+    // previous implementation changed this image with pose.squash and a
+    // per-action rotation, which made one still image look like a fake
+    // animation. Real motion will be supplied by TigerAtlas frames.
+    let tigerScaleX: Float = 1, tigerScaleY: Float = 1
+    // The source hero faces right. The current heading selects a horizontal
+    // mirror. During an active morph the caller should keep this direction
+    // stable so the silhouette never cross-fades two mirrored bodies.
+    let headingCos = cos(tigerHeading ?? heading)
+    // A hard sign switch at cos(h) == 0 flips a full tiger and its paw anchor
+    // in one display frame. Store a continuous blend across a 40-degree band
+    // centered on the side-on heading so the shader can cross-fade both
+    // mirrored samples without changing the target transform.
+    let mirrorBand: Float = 0.35
+    let mirrorBlend = tigerMirror ?? clamp01((headingCos + mirrorBand) / (2 * mirrorBand))
+    out.u.form = SIMD4(tigerProgress, abs(tigerTurnRate), 0, 0)
+    out.u.tiger = SIMD4(anchor.x, anchor.y, tigerWidth, tigerHeight)
+    // The old hero-rotation path is intentionally retired. Action frames will
+    // own their pose. Keeping the legacy arguments in the function signature
+    // avoids breaking callers while guaranteeing that a static hero can never
+    // be presented as an animation by rotating or squashing it.
+    out.u.tiger2 = SIMD4(0, tigerScaleX, tigerScaleY, mirrorBlend)
+    if let tigerFrame {
+        out.u.tigerAction = tigerFrame.uvRect
+        out.u.tigerAction2 = SIMD4(tigerFrame.anchor.x, tigerFrame.anchor.y, 1, 1)
+    }
     out.bones.append(tailBones)
     out.bones.append([flat(pose.hip), flat(simd_mix(pose.hip, pose.chest, V3(repeating: 0.5))), flat(pose.chest), flat(neckEnd), flat(pose.head)])
     out.bones.append([flat(pose.head), flat(H(-2, 9, 14)), flat(H(-4, 13, 36))]); out.bones.append([flat(pose.head), flat(H(-2, -9, 14)), flat(H(-4, -13, 36))])

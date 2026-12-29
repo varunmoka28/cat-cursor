@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "atlas": "tiger-actions.png",
+  "width": 1536,
+  "height": 4224,
+  "cell": [
+    384,
+    384
+  ],
+  "clips": {
+    "walk": {
+      "fps": 12,
+      "loop": true,
+      "frames": [
+        { "col": 0, "row": 5, "anchor": [0.80, 0.013] },
+        { "col": 1, "row": 5, "anchor": [0.77, 0.013] },
+        { "col": 2, "row": 5, "anchor": [0.79, 0.013] },
+        { "col": 0, "row": 4, "anchor": [0.82, 0.013] },
+        { "col": 1, "row": 4, "anchor": [0.78, 0.013] },
+        { "col": 2, "row": 4, "anchor": [0.80, 0.013] },
+        { "col": 0, "row": 3, "anchor": [0.83, 0.013] },
+        { "col": 1, "row": 3, "anchor": [0.84, 0.013] }
+      ]
+    },
+    "run": {
+      "fps": 16,
+      "loop": true,
+      "frames": [
+        { "col": 2, "row": 3, "anchor": [0.80, 0.013] },
+        { "col": 3, "row": 3, "anchor": [0.83, 0.013] },
+        { "col": 0, "row": 2, "anchor": [0.83, 0.013] },
+        { "col": 1, "row": 2, "anchor": [0.81, 0.013] },
+        { "col": 2, "row": 2, "anchor": [0.80, 0.013] },
+        { "col": 3, "row": 2, "anchor": [0.82, 0.013] },
+        { "col": 0, "row": 1, "anchor": [0.84, 0.013] },
+        { "col": 1, "row": 1, "anchor": [0.84, 0.013] }
+      ]
+    },
+    "drag": {
+      "fps": 10,
+      "loop": true,
+      "frames": [
+        { "col": 2, "row": 1, "anchor": [0.82, 0.013] },
+        { "col": 3, "row": 1, "anchor": [0.82, 0.013] },
+        { "col": 0, "row": 0, "anchor": [0.84, 0.013] },
+        { "col": 1, "row": 0, "anchor": [0.83, 0.013] },
+        { "col": 2, "row": 0, "anchor": [0.86, 0.013] },
+        { "col": 3, "row": 0, "anchor": [0.86, 0.013] }
+      ]
+    },
+    "purr": {
+      "fps": 4,
+      "loop": false,
+      "timeBased": true,
+      "frames": [
+        { "col": 0, "row": 7, "anchor": [0.80, 0.013] },
+        { "col": 1, "row": 7, "anchor": [0.80, 0.013] },
+        { "col": 2, "row": 7, "anchor": [0.80, 0.013] },
+        { "col": 3, "row": 7, "anchor": [0.82, 0.013] },
+        { "col": 0, "row": 6, "anchor": [0.78, 0.013] },
+        { "col": 1, "row": 6, "anchor": [0.80, 0.013] },
+        { "col": 2, "row": 6, "anchor": [0.82, 0.013] },
+        { "col": 3, "row": 6, "anchor": [0.83, 0.013] }
+      ]
+    },
+    "fall": {
+      "fps": 5,
+      "loop": false,
+      "timeBased": true,
+      "frames": [
+        { "col": 0, "row": 10, "anchor": [0.78, 0.013] },
+        { "col": 1, "row": 10, "anchor": [0.76, 0.013] },
+        { "col": 2, "row": 10, "anchor": [0.72, 0.013] },
+        { "col": 3, "row": 10, "anchor": [0.68, 0.013] },
+        { "col": 0, "row": 9, "anchor": [0.64, 0.013] },
+        { "col": 1, "row": 9, "anchor": [0.58, 0.013] },
+        { "col": 2, "row": 9, "anchor": [0.56, 0.013] },
+        { "col": 3, "row": 9, "anchor": [0.60, 0.013] },
+        { "col": 0, "row": 8, "anchor": [0.65, 0.013] },
+        { "col": 1, "row": 8, "anchor": [0.72, 0.013] },
+        { "col": 2, "row": 8, "anchor": [0.78, 0.013] },
+        { "col": 3, "row": 8, "anchor": [0.80, 0.013] }
+      ]
+    }
+  }
+}

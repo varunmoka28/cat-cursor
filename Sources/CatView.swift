@@ -10,6 +10,7 @@ private final class FXLayer: CALayer {
 final class CatView: NSView {
     private let metal = CAMetalLayer(), sticker = CALayer(), stickerShadow = CAShapeLayer(), fx = FXLayer()
     private var fxShown = false
+    private var lastTigerFrame: TigerFrameSpec?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -30,11 +31,38 @@ final class CatView: NSView {
         fx.frame = bounds; fx.contentsScale = k
     }
 
-    func render(_ a: Animator, _ s: Style, bones: Bool = false) {
+    func render(_ a: Animator, _ s: Style, bones: Bool = false, evolution: Float = 0, pawAnchor: V2? = nil, morphHeading: Float? = nil, tigerMirror: Float? = nil) {
         guard bounds.width > 4 else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
         arrange()
-        let f = buildRig(a.pose, style: s, heading: a.heading + a.spin, eyes: a.eyes, spinner: a.act == .loading ? frac(a.time * 1.1) : -1, time: a.time, wind: a.wind)
+        // During the transition the silhouette is intentionally stable. Once
+        // the transition completes, the normal cat pose continues advancing
+        // and the tiger atlas owns the visible tiger motion.
+        let canMorph = s.animal == .cat && Renderer.shared.tigerAssetsAvailable(for: s.tigerPalette)
+        let visualEvolution = canMorph ? evolution : 0
+        // Lock the target direction as soon as the morph starts. Neutralize the
+        // procedural pose gradually over the early silhouette stages, so a
+        // walking cat does not pop into a default pose at one threshold.
+        let poseNeutral = smooth((visualEvolution - 0.08) / 0.16)
+        // Keep the follower's handoff heading through the full tiger stage.
+        // Dropping it exactly at 0.999 flips the silhouette and moves the paw
+        // on one frame. Once the handoff is complete, the follower passes nil
+        // and the live heading takes over naturally.
+        let catHeading = morphHeading ?? (visualEvolution > 0 ? a.heading : a.heading + a.spin)
+        let renderPose = Pose.interpolated(a.pose, Pose(), poseNeutral)
+        if visualEvolution < 0.94 || !canMorph { lastTigerFrame = nil }
+        let catalog = TigerAnimationCatalog.shared
+        let tigerFrame: TigerFrameSpec?
+        if canMorph && visualEvolution >= 0.94 {
+            if let frame = catalog.frame(for: a.tigerAct, phase: a.phase, time: a.t, fallbackTime: a.time) {
+                lastTigerFrame = frame; tigerFrame = frame
+            } else {
+                // A malformed or incomplete manifest still keeps the last
+                // valid frame instead of snapping to a static hero.
+                tigerFrame = lastTigerFrame ?? catalog.frame(for: .walk, phase: 0)
+            }
+        } else { tigerFrame = nil }
+        let f = buildRig(renderPose, style: s, heading: catHeading, eyes: a.eyes, spinner: a.act == .loading ? frac(a.time * 1.1) : -1, time: a.time, evolution: visualEvolution, tigerAnchor: pawAnchor, tigerHeading: morphHeading ?? a.heading, tigerRotation: 0, tigerTurnRate: 0, tigerFrame: tigerFrame, tigerMirror: tigerMirror, wind: a.wind)
         let pic = s.animal == .picture
         metal.isHidden = pic; sticker.isHidden = !pic; stickerShadow.isHidden = !pic
         if pic { drawSticker(a, s) } else { Renderer.shared.draw(f, in: metal) }

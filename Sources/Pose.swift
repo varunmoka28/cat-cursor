@@ -115,6 +115,22 @@ struct Pose {
         } } } } }
     }
     static var still: Pose { var p = Pose(); withUnsafeMutableBytes(of: &p) { for i in $0.indices { $0[i] = 0 } }; return p }
+
+    /// Component-wise interpolation used when the morph gradually neutralizes
+    /// a procedural pose. Keeping this continuous avoids a hard pose pop at the
+    /// silhouette-freeze boundary while preserving normal cat animation.
+    static func interpolated(_ a: Pose, _ b: Pose, _ t: Float) -> Pose {
+        var r = a, q = clamp01(t)
+        withUnsafeMutableBytes(of: &r) { rb in
+            withUnsafeBytes(of: a) { ab in
+                withUnsafeBytes(of: b) { bb in
+                    let x = rb.bindMemory(to: Float.self), y = ab.bindMemory(to: Float.self), z = bb.bindMemory(to: Float.self)
+                    for i in x.indices { x[i] = y[i] + (z[i] - y[i]) * q }
+                }
+            }
+        }
+        return r
+    }
 }
 
 enum EyeMode: Float { case open = 0, happy = 1, closed = 2, dizzy = 3 }
@@ -122,6 +138,9 @@ enum EyeMode: Float { case open = 0, happy = 1, closed = 2, dizzy = 3 }
 /// Turns "what the cat is doing" into a pose, blending smoothly between moves.
 final class Animator {
     private(set) var act = Act.idle
+    /// The visible tiger clip may use a different locomotion band from the
+    /// procedural cat act. Ordinary cats keep using `act` directly.
+    var tigerAct = Act.idle
     private(set) var t: Float = 0
     private(set) var time: Float = 0
     private(set) var pose = Pose()
