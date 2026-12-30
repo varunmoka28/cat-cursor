@@ -356,16 +356,6 @@ struct CursorSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             slider("cursor.size", .size, $model.size, 36...150); slider("cursor.opacity", .opacity, $model.opacity, 0.3...1)
-            toggle("cursor.shake", $model.shakeToFind)
-            HStack {
-                Text("Shake delay").frame(width: 60, alignment: .leading)
-                Slider(value: $model.locateDelay, in: Model.locateDelayRange, step: 0.05).accessibilityLabel("Shake magnification delay")
-                Text("\(model.locateDelay, specifier: "%.2f") s").monospacedDigit().frame(width: 42, alignment: .trailing)
-            }.disabled(!model.shakeToFind).opacity(model.shakeToFind ? 1 : 0.45)
-            HStack {
-                Spacer()
-                Button("Restore default") { model.locateDelay = Model.defaultLocateDelay }
-            }.disabled(!model.shakeToFind).opacity(model.shakeToFind ? 1 : 0.45)
             Divider()
             Tiles(label: L("toy.title"), look: model.look, tint: model.look.accent, items: Plaything.allCases.map { k in .init(id: k.rawValue, label: k.label, picture: Plaything.picture(k, 46), on: k == model.toy, pick: { model.toy = k }) }, across: 3)
             Text(L("toy.note")).font(.system(size: 11.5)).foregroundStyle(.black.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
