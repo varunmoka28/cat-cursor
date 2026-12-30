@@ -10,6 +10,7 @@ static class Effects
     static readonly FontFamily Bubble = new[] { "Comic Sans MS", "Segoe Print", "Segoe UI Black", "Segoe UI" }.Select(n => { try { return new FontFamily(n); } catch (ArgumentException) { return null; } }).FirstOrDefault(f => f != null) ?? FontFamily.GenericSansSerif;
 
     /// The hand-written font only knows European letters, and GDI+ doesn't look for others by itself.
+    public static FontFamily Letters(string s) => BubbleFor(s);
     static FontFamily BubbleFor(string s)
     {
         foreach (char c in s ?? "")
@@ -38,7 +39,7 @@ static class Effects
     public static void Draw(Graphics g, Animator a, RigFrame f, Style s, bool bones = false)
     {
         float t = a.t, hx = f.head.x, hy = f.head.y, top = f.earTop.y; var accent = Style.Rgb(s.accent);
-        if (a.toyShow > 0.02f) Toys.Draw(g, a);
+        if (a.toyShow > 0.02f) Toys.Draw(g, a, s.animal, f);
         switch (a.act)
         {
             case Act.leftPaw: case Act.rightPaw: case Act.bothPaws:
@@ -63,13 +64,13 @@ static class Effects
             {
                 float pop = Math.Min(1, t / 0.13f), fade = Math.Max(0, (t - 0.88f) / 0.22f), size = (0.62f + 0.5f * a.loudness) * (pop < 1 ? pop * 1.12f : 1) * (1 - fade * 0.35f), al = 1 - fade;
                 if (size <= 0.05f) break;
-                float left = Math.Cos(a.heading) > 0.2 ? 1 : -1, w = Math.Max(60, Width(s.Says, 23) + 28), half = w / 2 * size;
+                float left = Math.Cos(a.heading) > 0.2 ? 1 : -1, type = 23 * Math.Min(1, 20.5f / Math.Max(1, Bounds(s.Says, 23).Height)), w = Math.Max(60, Bounds(s.Says, type).Width + 28), half = w / 2 * size;
                 float x = Math.Min(Math.Max(hx + left * 26, half + 4), Rig.CanvasW - half - 4), y = Math.Min(top + 24, Rig.CanvasH - 21);
                 var st = g.Save(); g.TranslateTransform(x, y); g.ScaleTransform(size, size);
                 foreach (var (dx, dy, r) in new[] { (-left * 14, -24f, 4.2f), (-left * 18, -32f, 2.6f) }) Oval(g, new RectangleF(dx - r, dy - r * 0.85f, 2 * r, 1.7f * r), 2, al);
                 g.RotateTransform((Sin(t * 18) * 0.02f + 0.02f) * 57.3f);
                 Oval(g, new RectangleF(-w / 2, -17, w, 34), 3, al);
-                Text(g, s.Says, 0, 0, 23, Grey(0.04, al), null, 0.03f); g.Restore(st);
+                Text(g, s.Says, 0, 0, type, Grey(0.04, al), null, 0.03f); g.Restore(st);
                 break;
             }
             case Act.purr:
@@ -104,6 +105,21 @@ static class Effects
         }
     }
 
+    static readonly FontFamily Plain = new[] { "Segoe UI Semibold", "Segoe UI" }.Select(n => { try { return new FontFamily(n); } catch (ArgumentException) { return null; } }).FirstOrDefault(f => f != null) ?? FontFamily.GenericSansSerif;
+    /// Its name, over everything but the tail. `size` is the height of the letters and `room` what the picture shows, both in canvas units.
+    public static void Name(Graphics g, Animator a, RigFrame f, string name, float size, RectangleF room, bool picture)
+    {
+        if (a.act == Act.meow) { a.tag = -1; return; }        // there is the speech bubble
+        float top = picture ? 140 + a.pose.lift : 0; if (!picture) foreach (var p in f.prims) if ((int)p.info.x != (int)Part.tail) top = Math.Max(top, Math.Max(p.a.y + p.a.w, p.b.y + p.b.w));
+        float dt = a.time - a.tagAt; a.tagAt = a.time; a.tag = a.tag < 0 || dt < 0 || dt > 1 ? top : a.tag + (top - a.tag) * (1 - (float)Math.Exp(-9 * dt));        // it doesn't shake with every step
+        using (var p = new GraphicsPath())
+        {
+            p.AddString(name, name.Any(c => c >= 0x0900 && c != 0x1E00 && !(c >= 0x1E00 && c < 0x2100)) ? BubbleFor(name) : Plain, (int)FontStyle.Bold, size, new PointF(0, 0), StringFormat.GenericTypographic); var b = p.GetBounds(); if (b.Width <= 0) return;
+            float k = Math.Min(1, (room.Width - size) / b.Width), w = b.Width * k / 2 + size * 0.3f, x = Math.Max(room.Left + w, Math.Min(room.Right - w, picture ? 120 : 120 + (f.head.x - 120) * 0.6f)), y = Math.Min(room.Bottom - size * 0.75f, a.tag + size * 0.9f);
+            var st = g.Save(); g.TranslateTransform(x, y); g.ScaleTransform(k, -k); g.TranslateTransform(-b.X - b.Width / 2, -b.Y - b.Height / 2);
+            using (var q = Round(Color.FromArgb(235, White), size * 0.32f)) g.DrawPath(q, p); using (var q = new SolidBrush(Style.Rgb("23252B"))) g.FillPath(q, p); g.Restore(st);
+        }
+    }
     static Pen Round(Color c, float w) => new Pen(c, w) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
     static void Line(Graphics g, PointF[] p, Color c, float w, Color? halo)
     {
@@ -116,7 +132,8 @@ static class Effects
         using (var p = new Pen(Grey(0.04, al), w)) g.DrawEllipse(p, r);
         if (r.Width > 30) using (var p = new Pen(Grey(0.04, al), w * 0.55f)) { var q = r; q.Inflate(0.6f, -1); q.Offset(1.1f, -0.8f); g.DrawEllipse(p, q); }
     }
-    static float Width(string s, float size) { using (var p = new GraphicsPath()) { p.AddString(s, BubbleFor(s), (int)FontStyle.Bold, size, new PointF(0, 0), StringFormat.GenericTypographic); return p.GetBounds().Width; } }
+    /// Accents above and below make some words taller: those are written a little smaller.
+    static RectangleF Bounds(string s, float size) { using (var p = new GraphicsPath()) { p.AddString(s, BubbleFor(s), (int)FontStyle.Bold, size, new PointF(0, 0), StringFormat.GenericTypographic); return p.GetBounds(); } }
     static void Text(Graphics g, string s, float x, float y, float size, Color c, Color? halo, float tilt)
     {
         if (string.IsNullOrEmpty(s) || c.A == 0) return;

@@ -109,6 +109,62 @@ if sys.argv[1] == "app":
         "voice-bunny": (join(0.42, (0, squeak(), 1), (0.2, squeak(), 1)), 0.45), "voice-dog": (join(0.55, (0, woof(), 1), (0.28, woof(), 1)), 0.75),
         "voice-bear": (voice(0.9, [(0, 95), (0.3, 135), (1, 80)], [(0, 350, 800, 2200), (0.35, 750, 1150, 2400), (1, 400, 750, 2100)], 0.25), 0.8),
         "voice-picture": (join(0.35, (0, pop(480), 1), (0.12, pop(720), 1)), 0.5)}
+    # Added later. They stay at the end, so the noise in the sounds above comes out the same as before.
+    bleat = lambda d, b: voice(d, [(0, b * 0.9), (0.2, b * 1.2), (0.6, b * 1.1), (1, b * 0.8)], [(0, 400, 1100, 2600), (0.4, 750, 1500, 2900), (1, 450, 1100, 2500)], 0.05) * (0.72 + 0.28 * np.sin(2 * np.pi * 17 * T(d)))
+    honk = lambda d, b: np.tanh(2.2 * voice(d, [(0, b * 0.75), (0.15, b), (0.75, b * 1.04), (1, b * 0.8)], [(0, 500, 1000, 2600), (0.3, 900, 1500, 2900), (1, 600, 1100, 2600)], 0.06))
+    def cry(d, a, b, c):        # a clear whistle with a flutter, and a softer one an octave up
+        t = T(d); p = glide(np.interp(t / d, [0, 0.25, 0.6, 1], [a, b, b * 0.94, c]) * (1 + 0.022 * np.sin(2 * np.pi * 13 * t)))
+        return fade((np.sin(p) + 0.35 * np.sin(2 * p) + 0.12 * np.sin(3 * p)) * np.sin(np.pi * (t / d) ** 0.6) ** 0.8, 0.02, 0.08)
+    growl = lambda d, b, breath: voice(d, [(0, b * 0.8), (0.25, b * 1.35), (1, b * 0.7)], [(0, 300, 700, 2000), (0.3, 700, 1100, 2300), (1, 320, 700, 1900)], breath) * (0.8 + 0.2 * np.sin(2 * np.pi * 31 * T(d)))
+    out.update({
+        "voice-panda": (join(0.62, (0, bleat(0.3, 330), 0.8), (0.27, bleat(0.34, 370), 1)), 0.6),
+        "voice-penguin": (join(0.62, (0, honk(0.2, 390), 0.9), (0.24, honk(0.36, 440), 1)), 0.5),
+        "voice-phoenix": (join(0.95, (0, cry(0.3, 1150, 1750, 1500), 0.7), (0.24, cry(0.65, 1500, 2350, 1250), 1), (0.3, bell(91, 0.6), 0.18)), 0.42),
+        "voice-dragon": (join(1.0, (0, growl(0.95, 88, 0.35), 1), (0.12, whoosh(0.8, 250, 1500), 0.28)), 0.8),
+        "voice-loong": (join(1.3, (0, growl(1.0, 74, 0.2), 1), (0.05, bell(43, 1.2), 0.45), (0.1, bell(67, 1.1), 0.12)), 0.75)})
+    # The wild ones, later still.
+    def howl(d, *pitch):        # a long "oo" that opens a little on its highest note
+        return voice(d, pitch, [(0, 320, 750, 2300), (0.35, 480, 950, 2500), (0.8, 420, 850, 2400), (1, 300, 700, 2200)], 0.012)
+    rasp = lambda d, b: growl(d, b, 0.45) * (0.65 + 0.35 * np.sin(2 * np.pi * 43 * T(d)))
+    out.update({
+        "voice-tiger": (join(1.05, (0, rasp(0.24, 120), 0.5), (0.2, growl(0.85, 104, 0.28), 1)), 0.8),
+        "voice-leopard": (join(0.95, (0, rasp(0.3, 165), 0.8), (0.27, rasp(0.3, 150), 0.9), (0.55, rasp(0.38, 172), 1)), 0.62),
+        "voice-lion": (join(1.5, (0, growl(1.05, 80, 0.22), 1), (0.92, growl(0.5, 70, 0.3), 0.55)), 0.85),
+        "voice-wolf": (join(1.6, (0, howl(1.55, (0, 300), (0.18, 520), (0.55, 560), (0.8, 500), (1, 330)), 1)), 0.55),
+        "voice-husky": (join(1.2, (0, howl(0.42, (0, 330), (0.5, 610), (1, 420)), 0.85), (0.36, howl(0.8, (0, 400), (0.3, 690), (0.65, 560), (1, 340)), 1)), 0.55),
+        "voice-redpanda": (join(0.6, *[(i * 0.13, cry(0.15, 760 + 60 * i, 1180 + 90 * i, 880), 0.7 + 0.1 * i) for i in range(4)]), 0.4)})
+    # The farm, the centaur and the food.
+    quack = lambda d, b: np.tanh(3 * voice(d, [(0, b * 0.9), (0.2, b * 1.1), (1, b * 0.78)], [(0, 700, 1250, 2700), (0.3, 1150, 1750, 3000), (1, 750, 1300, 2600)], 0.05)) * (0.8 + 0.2 * np.sin(2 * np.pi * 38 * T(d)))
+    oink = lambda d, b: voice(d, [(0, b * 0.8), (0.4, b * 1.2), (1, b * 1.45)], [(0, 380, 1000, 2300), (0.5, 620, 1500, 2700), (1, 420, 2000, 3000)], 0.3) * (0.55 + 0.45 * np.sin(2 * np.pi * 34 * T(d)))
+    def neigh(d):               # high and shaking, falling all the way
+        t = T(d); s = voice(d, [(0, 520), (0.15, 980), (0.4, 860), (1, 330)], [(0, 500, 1700, 3000), (0.3, 850, 2000, 3300), (1, 450, 1200, 2700)], 0.08)
+        return s * (0.62 + 0.38 * np.sin(glide(np.interp(t / d, [0, 1], [15, 10]))))
+    out.update({
+        "voice-duck": (join(0.72, (0, quack(0.17, 300), 0.9), (0.2, quack(0.17, 290), 0.95), (0.4, quack(0.26, 310), 1)), 0.55),
+        "voice-pig": (join(0.6, (0, oink(0.2, 170), 0.9), (0.23, oink(0.3, 185), 1)), 0.7),
+        "voice-mouse": (join(0.45, *[(i * 0.12, voice(0.09, [(0, 1900 + 120 * i), (0.4, 2500 + 160 * i), (1, 2100)], [(0, 1900, 3400, 5200), (1, 2300, 3900, 5600)], 0.008), 0.8 + 0.1 * i) for i in range(3)]), 0.36),
+        "voice-goat": (join(0.85, (0, voice(0.8, [(0, 330), (0.12, 430), (0.7, 405), (1, 330)], [(0, 450, 1500, 2700), (0.3, 780, 1850, 3000), (1, 600, 1600, 2700)], 0.06) * (0.55 + 0.45 * np.sin(2 * np.pi * 9.5 * T(0.8))), 1)), 0.6),
+        "voice-centaur": (join(1.15, (0, neigh(1.05), 1)), 0.55),
+        "voice-food": (join(0.62, (0, pop(430), 0.9), (0.11, pop(610), 0.9), (0.24, voice(0.34, [(0, 560), (0.4, 760), (1, 640)], [(0, 350, 1100, 2500), (0.4, 900, 1500, 2900), (1, 330, 900, 2400)], 0.02), 1)), 0.5)})
+    # The shows in Stunts.cs.
+    def rasp2(d, f, wet, lo=60, hi=900):     # lips, or something like them: pulses that come and go
+        t = T(d); p = glide(f(t / d) * (1 + 0.10 * np.interp(t, np.arange(0, d + 0.03, 0.03), rng.standard_normal(len(np.arange(0, d + 0.03, 0.03))))))
+        s = np.maximum(0, np.sin(p)) ** 3 * (0.7 + wet * band(noise(d), 200, 2500)[:len(t)] * 3); return band(s - s.mean(), lo, hi)
+    ramp = lambda *p: (lambda x: np.interp(x, [a for a, _ in p], [b for _, b in p]))
+    fade_out = lambda s, r: s * np.exp(-T(len(s) / SR)[:len(s)] * r)
+    def steel(d, f): t = T(d); return sum(np.sin(2 * np.pi * f * m * t) * np.exp(-t * (3 + 2.2 * m)) / m for m in (1, 1.51, 2.32, 3.17, 4.4))
+    out.update({
+        "stunt-fart": (join(1.15, (0, rasp2(1.05, ramp((0, 88), (0.2, 120), (0.55, 82), (0.8, 104), (1, 52)), 0.5) * ramp((0, 0.3), (0.08, 1), (0.7, 0.85), (1, 0.1))(T(1.05) / 1.05), 1)), 0.8),
+        "stunt-burp": (join(0.95, (0, voice(0.85, [(0, 105), (0.3, 82), (0.7, 92), (1, 60)], [(0, 350, 800, 2200), (0.35, 760, 1150, 2400), (1, 420, 800, 2100)], 0.12) * (0.45 + 0.55 * np.maximum(0, np.sin(2 * np.pi * 27 * T(0.85)))), 1)), 0.8),
+        "stunt-sneeze": (join(0.75, (0, voice(0.12, [(0, 420), (1, 620)], [(0, 700, 1300, 2700), (1, 850, 1500, 2900)], 0.1), 0.6), (0.1, fade_out(band(noise(0.55), 1400, 9000), 8), 0.9), (0.1, voice(0.2, [(0, 640), (1, 330)], [(0, 500, 1900, 3000), (1, 350, 900, 2300)], 0.2), 0.7)), 0.65),
+        "stunt-strain": (join(1.35, (0, voice(1.25, [(0, 210), (0.5, 265), (0.9, 330), (1, 240)], [(0, 330, 900, 2300), (0.6, 360, 1300, 2500), (1, 420, 1200, 2400)], 0.05) * (0.75 + 0.25 * np.sin(2 * np.pi * 21 * T(1.25))), 1)), 0.45),
+        "stunt-plop": (join(0.3, (0, slide(520, 170, 0.09), 0.9), (0.07, pop(300), 0.8), (0.08, step(), 0.8)), 0.6),
+        "stunt-draw": (join(1.0, (0, fade(band(noise(0.32), 2500, 11000) * ramp((0, 0.1), (0.85, 1), (1, 0.3))(T(0.32) / 0.32)), 0.35), (0.27, fade(steel(0.7, 1870)), 0.5)), 0.5),
+        "stunt-slash": (join(1.1, (0, whoosh(0.22, 900, 7000), 0.9), (0.1, fade(steel(0.95, 1430)), 0.42), (0.12, fade_out(band(noise(0.4), 300, 3000), 12), 0.5)), 0.65),
+        "stunt-charge": (join(1.75, (0, fade(np.sin(glide(ramp((0, 110), (1, 620))(T(1.7) / 1.7))) * (0.6 + 0.4 * np.sin(glide(ramp((0, 7), (1, 34))(T(1.7) / 1.7)))) * T(1.7) / 1.7, 0.05, 0.03), 0.7), (0, band(noise(1.7), 300, 2600) * (T(1.7) / 1.7) ** 2, 0.4)), 0.5),
+        "stunt-beam": (join(1.7, (0, fade(np.tanh(2.5 * np.sin(glide(ramp((0, 300), (0.1, 140), (1, 95))(T(1.6) / 1.6)))) * np.exp(-T(1.6) * 1.1), 0.01, 0.4), 0.7), (0, fade(band(noise(1.6), 200, 3800) * np.exp(-T(1.6) * 1.4), 0.01, 0.4), 0.7)), 0.7),
+        "stunt-smash": (join(1.3, (0, kick(), 1.2), (0, fade_out(band(noise(0.3), 150, 2500), 14), 0.8), *[(0.03 + 0.8 * i * i / 400, fade(steel(0.22, 2300 + 230 * (i * 7 % 13))), 0.28 * (1 - i / 24)) for i in range(20)]), 0.75),
+        "stunt-thunder": (join(2.6, (0, fade_out(band(noise(0.35), 800, 9000), 16), 1.0), (0.04, fade(band(noise(2.5), 35, 420) * np.exp(-T(2.5) * 1.5) * (0.7 + 0.3 * np.sin(2 * np.pi * 5.3 * T(2.5))), 0.01, 0.6), 1.5)), 0.85)})
     for n, (s, g) in out.items(): save(f"{sys.argv[2]}/{n}.wav", s / np.abs(s).max() * g)
     sys.exit()
 

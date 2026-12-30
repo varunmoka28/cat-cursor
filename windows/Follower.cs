@@ -22,19 +22,27 @@ sealed class Follower
     public readonly Animator anim = new Animator();
     public P2 pos = new P2(400, 400);
     public double size = 1;             // points per rig unit
+    public double distance;             // points to keep between the paws and the pointer
     public bool allowSleep = true;
     public Plaything toy = Plaything.none;      // what it plays with when nothing happens
+    public Ride ride = Ride.none;               // how it gets around
+    public readonly Hop hop = new Hop(); public P2? left, came;       // blink and portal; and for the one frame where it happens, where it left and where it came out
+    public Stage stage;                         // while it plays on the screen: what it does there. The mouse is then a point that Show moves
+    public float? face;                         // where it has to look during a show, see Stunts.cs
+    double parked = 9, rest;
     public double calm; double playFrom = 12, playFor = 15;   // calm: no mouse and no keyboard
     public double shrink = 1, idle, gap;
     public Act? cue;                    // set for the one frame where a move with a sound begins
     P2? last, trail, downAt;            // trail: dragged behind the pointer like a leash, so the cat faces where it is going
+    P2? post;                           // where the paws are when the cat keeps its distance: a second leash, as long as that distance
     double velocity, scrollIdle = 9, dirX, runX, runStart, clock, cooldown, nextStretch = 14;
-    float wanted = -2.3f; bool dragging;
+    float wanted = -2.3f; bool dragging, fresh = true;
     readonly List<(double at, double speed)> reversals = new List<(double, double)>();
 
     public void step(double dt, MouseSample m)
     {
-        clock += dt; cooldown -= dt; cue = null;
+        clock += dt; cooldown -= dt; rest -= dt; cue = null; left = came = null; var on = stage; double distance = on != null ? 0 : this.distance;
+        if (anim.stage != null && on == null) { anim.toyShow = 0; calm = 0; } anim.stage = on; anim.leap = on?.leap ?? 0;
         var from = last ?? m.p; last = m.p;
         double dx = m.p.x - from.x, moved = hypot(dx, m.p.y - from.y), wasIdle = idle;
         if (moved > 0.5 || m.leftClicks + m.rightClicks + m.otherClicks > 0 || m.scroll != 0) idle = 0; else idle += dt;
@@ -55,20 +63,29 @@ sealed class Follower
             runX += dx; dirX = dx;
         }
         reversals.RemoveAll(r => clock - r.at > 1.3);
-        Act? shake = null;
+        Act? shake = null; if (on != null) reversals.Clear();
         if (reversals.Count >= 5 && cooldown <= 0 && !m.left) { shake = reversals.Average(r => r.speed) > 1100 ? Act.fall : Act.purr; reversals.Clear(); cooldown = 3; }
 
         // Where to look and stand: paws just behind the pointer.
         P2 to = new P2(m.p.x - pos.x, m.p.y - pos.y); double dist = hypot(to.x, to.y);
         var tail = trail ?? m.p; double px = m.p.x - tail.x, py = m.p.y - tail.y, leash = hypot(px, py), reachLeash = 12 * k;
         trail = tail;
+        // Within its distance the pointer can move freely and the cat stays put. Only a tight leash pulls it along.
+        var stand = post ?? m.p; double ax = m.p.x - stand.x, ay = m.p.y - stand.y, apart = hypot(ax, ay);
+        if (apart > distance) { ax *= distance / apart; ay *= distance / apart; apart = distance; }
         if (leash > reachLeash)
         {
             trail = new P2(m.p.x - px / leash * reachLeash, m.p.y - py / leash * reachLeash);
-            wanted = (float)Math.Atan2(py / 0.62, px);
+            wanted = apart > reachLeash ? (float)Math.Atan2(ay / 0.62, ax) : (float)Math.Atan2(py / 0.62, px);      // from afar it looks at the pointer
         }
         // Settle facing the viewer, so the body never hides what the pointer is on for long.
-        else if (idle > 0.35 && !m.left && act != Act.fall && act != Act.purr) wanted = cos(wanted) <= 0 ? -2.35f : -0.8f;
+        else if (idle > 0.35 && !m.left && act != Act.fall && act != Act.purr)
+        {
+            wanted = cos(wanted) <= 0 ? -2.35f : -0.8f;
+            // Back to its full distance, and beside the pointer: above it, the cat would leave the screen when the pointer is near the top.
+            double ease = 1 - Math.Exp(-10 * dt); ax += ((cos(wanted) <= 0 ? -distance : distance) - ax) * ease; ay -= ay * ease;
+        }
+        post = new P2(m.p.x - ax, m.p.y - ay); if (on?.face is float face) wanted = face; if (this.face is float look) wanted = look;
         bool locked = (act == Act.fall || act == Act.purr) && !anim.finished;
         if (!locked)
         {
@@ -81,10 +98,16 @@ sealed class Follower
         }
         else anim.turnRate = 0;
         var g = Rig.ProjectGround(cos(anim.heading) * 33, sin(anim.heading) * 33);
-        double ex = m.p.x - g.x * k - pos.x, ey = m.p.y - (g.y * k - 1) - pos.y, err = hypot(ex, ey), speed = 0;
+        double ex = m.p.x - ax - g.x * k - pos.x, ey = m.p.y - ay - (g.y * k - 1) - pos.y, err = hypot(ex, ey), speed = 0;
         gap = dist;
         // Busy spinning or purring: stay put, but glide along if the pointer leaves.
         double pullIn = locked ? Math.Max(0, 1 - 90 / Math.Max(err, 1)) : 1;
+        // Blink and portal: from far away it doesn't run, it is simply there. In between it stands still.
+        if (parked > 1.5) fresh = true; if (on != null) { hop.t = -1; if (anim.rideShow == 0) anim.ride = on.trail; }
+        else if (anim.rideShow == 0 && !hop.Busy) { if (ride != Ride.any) anim.ride = ride; else if (fresh && err > 9 * k) { anim.ride = ride.Pick(); fresh = false; } }      // a surprise is another one after every rest
+        if (on == null && !hop.Busy && !locked && !m.left && rest <= 0 && anim.ride.Jumps() && err > (anim.ride == Ride.blink ? 125 : 165) * k) { hop.t = 0; hop.ride = anim.ride; left = pos; pullIn = 0; }
+        else if (hop.Busy) { bool over = hop.Step(dt); if (over) { anim.heading = wanted; g = Rig.ProjectGround(cos(wanted) * 33, sin(wanted) * 33); pos = new P2(m.p.x - ax - g.x * k, m.p.y - ay - (g.y * k - 1)); ex = ey = err = 0; came = pos; } else if (hop.t >= 0 && hop.t < Hop.Out(hop.ride)) pullIn = 0; if (!hop.Busy) rest = 0.10; }
+        anim.warp = hop.Warp;
         if (pullIn > 0)
         {
             double f = (1 - Math.Exp(-(m.left ? 22.0 : 11.0) * dt)) * pullIn;
@@ -101,7 +124,8 @@ sealed class Follower
         scrollIdle = m.scroll != 0 ? 0 : scrollIdle + dt;
         bool moving = unit > 26 || err > 9 * k;
         void Hit(Act a) { anim.play(a, true); cue = a; }
-        if (shake is Act s)
+        if (on?.act is Act own) { on.act = null; anim.loudness = 0.8f; Hit(own); }
+        else if (shake is Act s)
         {
             if (s == Act.fall) { anim.heading = cos(anim.heading) <= 0 ? -2.75f : -0.4f; wanted = anim.heading; }
             Hit(s);
@@ -115,11 +139,12 @@ sealed class Follower
             anim.loudness = v; bool again = act == Act.meow; Hit(Act.meow);
             if (again) anim.step(0.13f);        // already talking: skip the pop-in
         }
-        else if (act.Duration() != null && !anim.finished && !(moving && (act == Act.stretch || act == Act.wake) && dist > 70 * k)) { }
+        else if (act.Duration() != null && !anim.finished && !(moving && (act == Act.stretch || act == Act.wake) && dist > 70 * k + distance)) { }
+        else if (on?.trick != null) anim.play(Act.play);
         else if (scrollIdle < 0.32 && (Math.Abs(m.scroll) > 0 || act == Act.roll)) { if (act != Act.roll) cue = Act.roll; anim.play(Act.roll); }
         else if (moving)
         {
-            if (act == Act.sleep && anim.t > 3 && dist < 90 * k) anim.play(Act.wake);
+            if (act == Act.sleep && anim.t > 3 && dist < 90 * k + distance) anim.play(Act.wake);
             else anim.play(unit > (act == Act.run ? 190 : 260) ? Act.run : Act.walk);
         }
         else if (m.busy) anim.play(Act.loading);
@@ -133,9 +158,15 @@ sealed class Follower
         else if (idle > 6) { if (idle > nextStretch) { nextStretch = idle + random(14, 24); anim.play(Act.stretch, true); } else anim.play(Act.sit); }
         else anim.play(Act.idle);
 
+        // A vehicle is only worth getting on for a longer way, and stays for a moment after it.
+        if (anim.ride.Vehicle() && (anim.act == Act.run || anim.act == Act.walk) && (unit > 150 || anim.riding && unit > 14)) parked = 0; else parked += dt;
+        anim.riding = on == null && anim.ride.Vehicle() && ride != Ride.none && parked < 0.32 && (anim.act == Act.run || anim.act == Act.walk || anim.act == Act.idle); if (!anim.ride.Vehicle() && unit > 26) parked = 0; anim.speed = (float)Math.Min(unit, 700); if (hop.Busy) anim.play(Act.run);
         anim.gait = anim.act == Act.run ? (float)Math.Min(3.4, Math.Max(2, unit / 120)) : (float)Math.Min(2.6, Math.Max(1.1, unit / 55));
         if (m.scroll != 0) anim.rollSpeed = clamp((float)Math.Abs(m.scroll) * 1.1f + 4, 4, 16) * (m.scroll > 0 ? -1 : 1);
         anim.step((float)dt);
     }
-    public void jump(P2 p) { pos = p; last = p; trail = null; }
+    /// Pixels per point on the screen where it is. Its place stays the same when that changes.
+    public double zoom = 1;
+    public void Zoom(double z) { if (z == zoom) return; jump(new P2(pos.x * zoom / z, pos.y * zoom / z)); zoom = z; }
+    public void jump(P2 p) { pos = p; last = p; trail = post = null; hop.t = -1; }
 }

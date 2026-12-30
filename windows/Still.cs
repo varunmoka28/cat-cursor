@@ -11,6 +11,7 @@ static class Still
     public static readonly RectangleF Whole = new RectangleF(0, 0, 240, 220);
 
     /// Draws the character as it is right now. (ox, oy) is the canvas point at the bottom left corner of the picture.
+<<<<<<< HEAD
     public static void Live(Surface to, Animator a, Style s, float scale, float ox = 0, float oy = 0, bool bones = false, bool fx = true)
     {
         bool pic = s.animal == Animal.picture;
@@ -18,6 +19,16 @@ static class Still
         if (pic) to.Clear(); else Renderer.Shared.Draw(f, to, scale, ox, oy);
         if (!pic && !bones && (!fx || !Effects.Active(a))) return;
         using (var g = Graphics.FromImage(to.bmp)) { Effects.Setup(g, to.h, scale, ox, oy); if (pic) Sticker.Draw(g, a, s); if (fx) Effects.Draw(g, a, f, s, bones && !pic); }
+=======
+    public static void Live(Surface to, Animator a, Style s, float scale, float ox = 0, float oy = 0, bool bones = false, string name = null, float letters = 0)
+    {
+        bool pic = s.animal == Animal.picture;
+        bool alone = pic && (a.toy.Solid() && a.toyShow > 0.02f || a.rideShow > 0.03f);
+        var f = alone ? Rig.Alone(a.kit, a.time, a.heading, s, a.pose) : Rig.Build(a.pose, s, a.heading + a.spin, a.eyes, a.act == Act.loading ? M.frac(a.time * 1.1f) : -1, a.time, 1, a.wind, a.kit);
+        if (pic && !alone) to.Clear(); else Renderer.Shared.Draw(f, to, scale, ox, oy);
+        bool named = !string.IsNullOrEmpty(name); if (!pic && !bones && !named && !Effects.Active(a)) return;
+        using (var g = Graphics.FromImage(to.bmp)) { Effects.Setup(g, to.h, scale, ox, oy); if (pic) Sticker.Draw(g, a, s); Effects.Draw(g, a, f, s, bones && !pic); if (named) Effects.Name(g, a, f, name, letters / scale, new RectangleF(ox, oy, to.w / scale, to.h / scale), pic); }
+>>>>>>> adi/main
     }
 
     public static Bitmap Image(Style s, Act act = Act.idle, float t = 0, float heading = -2.3f, float scale = 2, RectangleF? crop = null, float shadow = 1, bool bones = false, Func<Pose, Pose> tweak = null)
@@ -34,7 +45,7 @@ static class Still
             }
             else
             {
-                var f = Rig.Build(tweak == null ? a.pose : tweak(a.pose), s, heading + a.spin, a.eyes, act == Act.loading ? M.frac(t) : -1, t, shadow);
+                var f = Rig.Build(tweak == null ? a.pose : tweak(a.pose), s, heading + a.spin, a.eyes, act == Act.loading ? M.frac(t) : -1, t, shadow, a.wind, a.kit);
                 Renderer.Shared.Draw(f, to, scale, r.X, r.Y);
                 using (var g = Graphics.FromImage(to.bmp)) { Effects.Setup(g, h, scale, r.X, r.Y); Effects.Draw(g, a, f, s, bones); }
             }
@@ -42,27 +53,21 @@ static class Still
         }
     }
 
+    /// A crest, horns, a mane or a tall hat need more room around the head.
+    static bool Crowned(Style s) => s.animal == Animal.phoenix || Style.Drake(s.animal) || Style.Fits[s.hat].tall;
+    /// The part of the canvas that a small picture shows. Always square.
+    public static Bitmap Thumb(Style s, int px) => Image(s, heading: -2.2f, scale: px / ThumbArea(s).Width + 0.0001f, crop: ThumbArea(s));
+    public static RectangleF ThumbArea(Style s) => s.animal == Animal.picture ? new RectangleF(52, 40, 136, 136) : s.animal == Animal.loong ? new RectangleF(42, 36, 164, 164) : Crowned(s) ? new RectangleF(48, 36, 152, 152) : new RectangleF(52, 38, 142, 142);
+
+    /// The head and body of somebody who sits, about 104 units wide.
+    public static RectangleF CloseArea(Style s) => new RectangleF(68, 48, 104, s.animal == Animal.bunny || Crowned(s) ? 130 : 112);
+
     /// Just the head, for the taskbar corner icon.
     public static Bitmap Head(Style s, int px)
     {
-        float side = s.animal == Animal.bunny ? 106 : 78;
+        float side = s.animal == Animal.bunny ? 106 : Crowned(s) ? 96 : 78;
         if (s.animal == Animal.picture) { var b = new Bitmap(px, px, PixelFormat.Format32bppPArgb); using (var g = Graphics.FromImage(b)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; Sticker.Use(s, img => g.DrawImage(img, 0, 0, px, px)); } return b; }
         return Image(s, Act.sit, 0, -1.75f, px / side + 0.0001f, new RectangleF(120 - side / 2, 92, side, side), 0, false, p => { p.headPitch = 0.3f; p.headRoll = 0.1f; p.eyeOpen = 1; p.earBack = 0; return p; });
-    }
-
-    /// The head in a round badge. Its middle is the picture's middle, so text beside it lines up.
-    public static Bitmap Badge(Style s, int px)
-    {
-        var b = new Bitmap(px, px, PixelFormat.Format32bppPArgb);
-        using (var g = Graphics.FromImage(b)) using (var gold = new SolidBrush(Style.Rgb(Model.Red ? "D9566D" : "F3CB57")))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.Half; g.FillEllipse(gold, 0, 0, px, px);
-            if (s.animal == Animal.picture) { Sticker.Use(s, img => g.DrawImage(img, px * 0.12f, px * 0.12f, px * 0.76f, px * 0.76f)); return b; }
-            float side = s.animal == Animal.bunny ? 124 : 96, y = s.animal == Animal.bunny ? 78 : 74;
-            using (var i = Image(s, Act.sit, 0, -1.75f, px / side + 0.0001f, new RectangleF(120 - side / 2, y, side, side), 0, false, p => { p.headPitch = 0.3f; p.headRoll = 0.1f; p.eyeOpen = 1; p.earBack = 0; p.tailSide = 0; p.tailUp = 0; return p; }))
-            using (var q = new TextureBrush(i)) g.FillEllipse(q, 0, 0, px, px);
-        }
-        return b;
     }
 
     public static Bitmap AppIcon(Style s, int px)
@@ -73,9 +78,9 @@ static class Still
             g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.Half;
             float m = px * 0.02f, w = px - 2 * m, r = w * 0.45f;
             path.AddArc(m, m, r, r, 180, 90); path.AddArc(m + w - r, m, r, r, 270, 90); path.AddArc(m + w - r, m + w - r, r, r, 0, 90); path.AddArc(m, m + w - r, r, r, 90, 90); path.CloseFigure();
-            using (var q = new LinearGradientBrush(new PointF(0, 0), new PointF(0, px), Style.Rgb(Model.Red ? "DE5F76" : "F3CB57"), Style.Rgb(Model.Red ? "A92C46" : "DDA526"))) g.FillPath(q, path);
+            using (var q = new LinearGradientBrush(new PointF(0, 0), new PointF(0, px), Style.Rgb("F3CB57"), Style.Rgb("DDA526"))) g.FillPath(q, path);
             if (s.animal == Animal.picture) { Sticker.Use(s, img => g.DrawImage(img, px * 0.13f, px * 0.13f, px * 0.74f, px * 0.74f)); return b; }
-            float side = s.animal == Animal.bunny ? 132 : 95;
+            float side = s.animal == Animal.bunny ? 132 : Crowned(s) ? 116 : 95;
             using (var i = Image(s, Act.sit, 0, -1.85f, px / side + 0.0001f, new RectangleF(120 - side / 2, 80, side, side), 0, false, p => { p.headRoll = 0.1f; p.headPitch = 0.3f; p.tailSide = 0; p.tailUp = 0; p.eyeOpen = 1; p.earBack = 0; return p; }))
             using (var q = new TextureBrush(i)) g.FillPath(q, path);
         }
@@ -96,6 +101,46 @@ static class Still
         }
     }
 
+    /// Test sheet: every hero running, tapping and running in the dark. The same as the Mac app's --heroes.
+    public static void Heroes(string path)
+    {
+        var list = Array.FindAll(Style.Builtins, x => x.hero != Power.none && x.costume == null); const int W = 520, H = 260; const double k = 0.9, dt = 1 / 60.0;
+        using (var sheet = new Bitmap(W * 3, H * list.Length, PixelFormat.Format32bppPArgb)) using (var g = Graphics.FromImage(sheet)) using (var dark = new SolidBrush(Style.Rgb("23252B"))) using (var glow = new Surface(W, H)) using (var cat = new Surface((int)(240 * k), (int)(220 * k)))
+        {
+            g.Clear(Style.Rgb("F4F4F2")); g.FillRectangle(dark, 2 * W, 0, W, sheet.Height);
+            for (int n = 0; n < list.Length; n++) for (int col = 0; col < 3; col++)
+            {
+                var s = list[n]; bool tap = col == 1; var f = new Follower { size = k }; var p = new Powers(); f.jump(tap ? new P2(230, 90) : new P2(60, 90));
+                for (int i = 0; i < (tap ? 70 : 34); i++)
+                {
+                    f.step(dt, new MouseSample { p = tap ? new P2(260, 90) : new P2(60 + i * 12.5, 95 + 45 * Math.Sin(i * 0.12)), leftClicks = tap && i == 60 ? 1 : 0 });
+                    p.Step(dt, s.hero, s, f.pos, k, f.anim.act, f.cue, new P2(f.pos.x + Math.Cos(f.anim.heading) * 33 * k, f.pos.y + Math.Sin(f.anim.heading) * 14 * k));
+                }
+                Renderer.Shared.Draw(p.Sparks(s, k), glow, W, H, new V4(0, 0, W, H)); g.DrawImageUnscaled(glow.bmp, col * W, n * H);
+                Live(cat, f.anim, s, (float)k); g.DrawImage(cat.bmp, (float)(col * W + f.pos.x - 120 * k), (float)(n * H + H - f.pos.y + 58 * k - cat.h), cat.w, cat.h);
+            }
+            sheet.Save(path, ImageFormat.Png);
+        }
+    }
+
+    /// Test sheet: every character with markings of its own, in all moves and from all sides.
+    public static void Creatures(string path)
+    {
+        var list = Array.FindAll(Style.Builtins, x => Style.Marked(x.animal) && x.costume == null); const int cw = 240, ch = 220, cols = 8, rows = 4;
+        var at = new Dictionary<Act, float> { { Act.idle, 0.6f }, { Act.walk, 0.2f }, { Act.run, 0.15f }, { Act.sit, 0.8f }, { Act.loading, 0.9f }, { Act.sleep, 1.6f }, { Act.wake, 0.3f }, { Act.fall, 1.4f }, { Act.purr, 0.2f }, { Act.stretch, 0.5f }, { Act.meow, 0.3f }, { Act.roll, 0.3f }, { Act.drag, 0.2f } };
+        using (var sheet = new Bitmap(cw * cols, ch * rows * list.Length, PixelFormat.Format32bppPArgb)) using (var g = Graphics.FromImage(sheet))
+        {
+            g.Clear(Style.Rgb("E8E8E8"));
+            void Put(Bitmap i, int col, int row) { using (i) g.DrawImage(i, new Rectangle(col * cw, row * ch, cw, ch)); }
+            for (int n = 0; n < list.Length; n++)
+            {
+                foreach (Act a in Enum.GetValues(typeof(Act))) Put(Image(list[n], a, at.TryGetValue(a, out var t) ? t : 0.12f, scale: 1), (int)a % cols, n * rows + (int)a / cols);
+                for (int k = 0; k < cols; k++) { Put(Image(list[n], Act.idle, 0.2f, k * M.PI / 4, 1), k, n * rows + 2); Put(Image(list[n], Act.run, 0.1f * k, k * M.PI / 4, 1), k, n * rows + 3); }
+            }
+            sheet.Save(path, ImageFormat.Png);
+        }
+    }
+
     /// The same contact sheet as the Mac app's --sheet, so the two can be compared side by side.
     public static void Sheet(string path)
     {
@@ -110,7 +155,7 @@ static class Still
             for (int n = 0; n < acts.Length; n++) for (int k = 0; k < 4; k++) Put(Image(B[0], acts[n].a, acts[n].t[k], scale: 1), n % 2 * 4 + k, n / 2);
             for (int k = 0; k < 8; k++) Put(Image(B[0], Act.walk, 0.2f, k * M.PI / 4, 1), k, 8);
             for (int k = 0; k < 8; k++) Put(Image(B[1], Act.walk, 0.2f, k * M.PI / 4, 1), k, 9);
-            for (int k = 0; k < B.Length; k++) Put(Image(B[k], k < 8 ? Act.idle : Act.sit, scale: 1), k % 8, 10 + k / 8);
+            for (int k = 0; k < 12; k++) Put(Image(B[k], k < 8 ? Act.idle : Act.sit, scale: 1), k % 8, 10 + k / 8);
             for (int k = 0; k < 4; k++) Put(Image(B[k + 6], Act.walk, 0.2f, -0.6f, 1), 4 + k, 11);
             for (int k = 0; k < 8; k++) Put(Image(B[k + 2], new[] { Act.sit, Act.sleep, Act.meow, Act.run }[k % 4], k % 4 == 2 ? 0.3f : 1.5f, scale: 1, bones: k == 7), k, 12);
             sheet.Save(path, ImageFormat.Png);
@@ -184,9 +229,10 @@ static class Sticker
             case Act.meow: sy = 1 + Math.Sin(Math.Min(1, t) * Math.PI) * 0.14; sx = 2 - sy; break;
             case Act.stretch: case Act.wake: sx = 1 + Math.Sin(Math.Min(1, t) * Math.PI) * 0.22; sy = 2 - sx; break;
             case Act.loading: rot = Math.Sin(T * 3) * 0.15; break;
-            case Act.play: rot = left * 0.08 + Math.Sin(T * 8) * 0.1; y = Math.Abs(Math.Sin(T * 4)) * 7; sy = 1 + Math.Sin(T * 8) * 0.05; sx = 2 - sy; break;
+            case Act.play: rot = left * 0.08 + Math.Sin(T * 8) * 0.1; y = Math.Abs(Math.Sin(T * 4)) * 7 + a.pose.lift * 0.9; sy = 1 + Math.Sin(T * 8) * 0.05; sx = 2 - sy; break;
             default: sy = 1 + Math.Sin(T * 2.4) * 0.025; sx = 2 - sy; break;
         }
+        if (a.rideShow > 0.03f) { y = a.pose.lift * 0.9; rot = left * 0.06; sx = sy = 1; } sx *= Math.Max(0.03, 1 + a.warp.x); sy *= Math.Max(0.03, 1 + a.warp.y); rot += a.warp.z;
         const float D = 78; bool spin = a.act == Act.roll || a.act == Act.fall; float foot = spin ? 0.5f : s.imageFile == null ? 0.2f : 0.08f;
         using (var b = new SolidBrush(Color.FromArgb(33, 0, 0, 0))) g.FillEllipse(b, 122 - 28 * (float)sx, 50, 60 * (float)sx, 16);
         var st = g.Save();

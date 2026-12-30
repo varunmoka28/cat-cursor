@@ -9,7 +9,9 @@ using System.Threading;
 /// Short sounds for what the cat does. The files are made by promo/sound.py and live inside the .exe.
 static class Sounds
 {
-    public static readonly string[] Names = new[] { "tap", "tap2", "roll", "purr", "fall" }.Concat(Enum.GetNames(typeof(Animal)).Select(a => "voice-" + a)).ToArray();
+    /// For the shows in Stunts.cs.
+    public static string[] Stunts => new[] { "fart", "burp", "sneeze", "strain", "plop", "draw", "slash", "charge", "beam", "smash", "thunder" };
+    public static readonly string[] Names = new[] { "tap", "tap2", "roll", "purr", "fall" }.Concat(Stunts.Select(x => "stunt-" + x)).Concat(Enum.GetNames(typeof(Animal)).Select(a => "voice-" + a)).ToArray();
     static string Name(Act a, Animal n)
     {
         switch (a)
@@ -56,7 +58,10 @@ static class Sounds
     }
     public static void Play(Act a, Animal animal, double volume)
     {
-        var n = Name(a, animal); if (n == null) return;
+        var n = Name(a, animal); if (n != null) Play(n, volume);
+    }
+    public static void Play(string n, double volume)
+    {
         lock (began)    // holding a volume key must not stutter
         {
             if (!n.StartsWith("tap") && began.TryGetValue(n, out var t) && (DateTime.UtcNow - t).TotalSeconds < 0.45) return;

@@ -51,6 +51,8 @@ static class Lang
                 try { l.Add(new Language(File.ReadAllText(f), "added/" + Path.GetFileName(f), f, English.texts)); } catch (Exception e) when (e is Language.Problem || e is IOException || e is UnauthorizedAccessException) { }
         return new[] { English }.Concat(l.OrderBy(x => x.name, StringComparer.CurrentCultureIgnoreCase)).ToList();
     }
+    /// The settings window added a file.
+    public static void Reload() => All = Load();
     /// "" follows the computer.
     public static void Use(string id) => now = All.Find(l => l.id == id) ?? Match(CultureInfo.CurrentUICulture.Name) ?? English;
 
@@ -89,6 +91,7 @@ static class Lang
         if (!(n.TryGetValue(key + ".windows", out var s) || n.TryGetValue(key, out s) || e.TryGetValue(key + ".windows", out s) || e.TryGetValue(key, out s))) return key;
         return fill.Length == 0 ? s : Regex.Replace(s, @"\{([a-z]+)\}", m => { int i = Array.IndexOf(fill, m.Groups[1].Value); return i >= 0 && i % 2 == 0 ? fill[i + 1] : m.Value; });
     }
+    public static CultureInfo Culture { get { try { return CultureInfo.GetCultureInfo(now.code); } catch (CultureNotFoundException) { return CultureInfo.InvariantCulture; } } }
     /// Fonts that draw this language the way its readers expect. Chinese and Japanese share characters but not shapes.
     public static string Font => "Segoe UI" + (now.code.StartsWith("ja") ? ", Yu Gothic UI, Meiryo UI" : now.code.StartsWith("zh-Hant") ? ", Microsoft JhengHei UI" : now.code.StartsWith("zh") ? ", Microsoft YaHei UI" : now.code.StartsWith("ko") ? ", Malgun Gothic" : "");
 }

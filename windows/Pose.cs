@@ -70,15 +70,21 @@ sealed class Animator
     public float t, time;
     public Pose pose = Pose.Rest;
     Pose motion;                    // how fast every joint is moving
+    public float tag = -1, tagAt;   // how high its name is, and when that was drawn last
     public float turnRate, push;    // set by the follower: turning speed, and speeding up (+) or braking (-)
     public float heading = -2.3f;   // ground angle; 0 = right, -pi/2 = towards the viewer
     public float phase;             // walk cycle
     public float gait = 1.3f;       // cycles per second, set by the follower
     public bool held;               // button still down: keep the paw on the ground
     public float rollAngle, rollSpeed = 5, loudness = 0.7f;
+    public float wind { get; private set; }     // lifts a cape: 0 hangs, 1 flies straight back
     float blinkAt = 2, twitchAt = 3;
     public Plaything toys = Plaything.yarn, toy = Plaything.yarn;     // what it may play with, and the toy in use
     public float toyTime, toyShow;      // it pops in, and shrinks away when play stops
+    public Ride ride; public bool riding; public float rideShow, rolled, speed; public V4 warp;     // set by the follower: what carries it, whether it does now, and how fast. rolled: the way it has come
+    float lean => clamp(turnRate * 0.14f, -1, 1);
+    public Stage stage; public float leap;      // set by the follower while it plays on the screen, and how high it jumps there
+    public Kit kit => new Kit { toy = toy, toyT = toyTime, toyK = toyShow, ride = ride, rideK = rideShow, rolled = rolled, lean = leaning, warp = warp, scene = scene }; public Scene scene; float leaning;
 
     public bool finished => act.Duration() is float d && t >= d;
 
@@ -96,7 +102,7 @@ sealed class Animator
         if (a == Act.roll) rollAngle = 0;
         if (a == Act.play) toy = toys.Pick();
     }
-    public void seek(float x) { t = x; toyTime = x; toyShow = act == Act.play ? 1 : 0; time = x; phase = x * gait; rollAngle = x * rollSpeed; pose = target(); motion = default; }
+    public void seek(float x) { t = x; toyTime = x; toyShow = act == Act.play ? 1 : 0; time = x; phase = x * gait; rollAngle = x * rollSpeed; wind = act == Act.run ? 1 : act == Act.walk ? 0.45f : 0; riding = rideShow > 0.5f; leaning = lean; pose = target(); motion = default; }
 
     public void step(float dt)
     {
@@ -104,9 +110,12 @@ sealed class Animator
         // While the button is held, freeze the tap at the moment of contact.
         if (held && (act == Act.leftPaw || act == Act.rightPaw || act == Act.bothPaws) && t > 0.16f) t = 0.16f; else t += dt;
         if (act.Duration() is float d && t > d) t = d;
-        if (act == Act.play) toyTime = t;
-        toyShow += ((act == Act.play ? 1 : 0) - toyShow) * (1 - (float)Math.Exp(-(act == Act.play ? 9 : 16) * dt));
-        phase = frac(phase + gait * dt);
+        if (stage != null) { if (act == Act.play) t = stage.t; toy = act == Act.play && stage.trick is Plaything q ? q : stage.skin; toyTime = stage.t; toyShow = stage.inside && (stage.trick == null || act == Act.play) ? 1 : 0; }
+        else if (act == Act.play) toyTime = t;
+        if (stage == null) toyShow += ((act == Act.play ? 1 : 0) - toyShow) * (1 - (float)Math.Exp(-(act == Act.play ? 9 : 16) * dt));
+        phase = frac(phase + gait * dt); rolled = (rolled + speed * dt) % (26 * 2 * PI * 36); leaning += (lean - leaning) * (1 - (float)Math.Exp(-10 * dt));      // a whole number of turns for every wheel
+        rideShow += ((riding ? 1 : 0) - rideShow) * (1 - (float)Math.Exp(-(riding ? 13 : 15) * dt)); if (!riding && rideShow < 0.01f) rideShow = 0;
+        wind += ((act == Act.run ? 1 : act == Act.walk || act == Act.drag ? 0.45f : act == Act.fall ? 0.7f : 0) - wind) * (1 - (float)Math.Exp(-7 * dt));
         if (act == Act.roll) rollAngle += rollSpeed * dt;
         if (time > blinkAt + 0.16f) blinkAt = time + (float)random(1.8, 4.5);
         if (time > twitchAt + 0.25f) twitchAt = time + (float)random(2.5, 6);
@@ -119,10 +128,11 @@ sealed class Animator
             case Act.play: rate = 24; break;
         }
         // Whole-body rotations wrap, so unwind them before blending back.
-        if (act != Act.roll && abs(pose.rollY) > PI) { pose.rollY = wrapAngle(pose.rollY); motion.rollY = 0; }
+        bool flips = act == Act.play && toy == Plaything.trampoline;
+        if (act != Act.roll && !flips && abs(pose.rollY) > PI) { pose.rollY = wrapAngle(pose.rollY); motion.rollY = 0; }
         var goal = target();
         Pose.Spring(ref pose, ref motion, goal, rate, min(dt, 0.05f));
-        if (act == Act.roll) { pose.rollY = goal.rollY; motion.rollY = 0; }
+        if (act == Act.roll || flips) { pose.rollY = goal.rollY; motion.rollY = 0; }
         pose.squash = clamp(pose.squash, -0.22f, 0.2f); pose.eyeOpen = clamp01(pose.eyeOpen); pose.mouth = max(0, pose.mouth); pose.tuck = clamp01(pose.tuck);
         pose.earBack = clamp(pose.earBack, -0.15f, 1);
         if (act != Act.roll) { pose.tailUp = max(-0.35f, pose.tailUp); pose.tailCurl = max(-0.12f, pose.tailCurl); }
@@ -132,6 +142,7 @@ sealed class Animator
     {
         get
         {
+            if (scene?.Eyes is EyeMode own) return own;
             switch (act)
             {
                 case Act.sleep: return t > 0.8f ? EyeMode.closed : EyeMode.open;
@@ -158,6 +169,8 @@ sealed class Animator
     Pose target() {
         var p = Pose.Rest;
         float breathe = sin(time * 2.4f);
+        if (scene != null) { p.head.z += breathe * 0.7f; p.chest.z += breathe * 0.4f; scene.Pose(ref p); return p; }
+        if (riding && (act == Act.run || act == Act.walk || act == Act.idle)) { ride.Pose(ref p, time, rolled, leaning); return p; }
         switch (act) {
         case Act.idle: case Act.purr: case Act.meow: case Act.leftPaw: case Act.rightPaw: case Act.bothPaws:
             p.head.z += breathe * 0.7f; p.chest.z += breathe * 0.4f;
@@ -244,6 +257,7 @@ sealed class Animator
             if (time > blinkAt) { p.eyeOpen = 0; }
             if (time > twitchAt) { p.earBack += 0.3f; }
         }
+        p.lift += leap;
         return p;
     }
 
