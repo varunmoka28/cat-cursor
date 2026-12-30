@@ -251,6 +251,25 @@
     "word.tada": "TA-DAM !",
     "cursor.quietSystem": "Silencieux quand le système l'est",
     "cursor.pauseBattery": "Pause sur batterie",
-    "cursor.pauseIdle": "Pause en cas d'inactivité"
+    "cursor.pauseIdle": "Pause en cas d'inactivité",
+    "menu.cursorSettings": "Réglages du curseur…",
+    "cursor.settingsTitle": "Réglages du curseur",
+    "cursor.openWindow": "Ouvrir dans une fenêtre séparée",
+    "cursor.section.pointer": "Curseur et visibilité",
+    "cursor.section.play": "Jeu et siestes",
+    "cursor.section.quiet": "Calme et concentration",
+    "cursor.section.power": "Énergie et inactivité",
+    "cursor.section.sound": "Son et mouvements",
+    "cursor.section.reacts": "Démarrage et réactions",
+    "cursor.hideArrow.note": "Masque la flèche normale pendant que le chat la suit.",
+    "cursor.dot.note": "Affiche un petit point là où vous cliquez pour toujours retrouver le pointeur.",
+    "cursor.typing.note": "S'écarte pendant que vous écrivez.",
+    "cursor.naps.note": "Se repose et s'endort seul après quelques secondes de calme.",
+    "cursor.quiet.note": "Coupe les sons et les effets quand une app est en plein écran au premier plan.",
+    "cursor.quietSystem.note": "Coupe les sons et les effets quand une app utilise le micro ou la caméra.",
+    "cursor.pauseBattery.note": "Met en pause les sons et les effets quand le Mac fonctionne sur batterie.",
+    "cursor.pauseIdle.note": "Met en pause les sons et les effets après deux minutes sans clavier ni souris.",
+    "cursor.sounds.note": "Active ou coupe tous les sons.",
+    "cursor.login.note": "Ouvre Cat Cursor à l'ouverture de votre session sur ce Mac."
   }
 }

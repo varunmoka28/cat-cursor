@@ -251,6 +251,25 @@
     "word.tada": "ジャーン！",
     "cursor.quietSystem": "システムが静かなときは静かにする",
     "cursor.pauseBattery": "バッテリー駆動時は一時停止",
-    "cursor.pauseIdle": "アイドル時は一時停止"
+    "cursor.pauseIdle": "アイドル時は一時停止",
+    "menu.cursorSettings": "カーソルの設定…",
+    "cursor.settingsTitle": "カーソルの設定",
+    "cursor.openWindow": "別のウィンドウで開く",
+    "cursor.section.pointer": "ポインターと表示",
+    "cursor.section.play": "遊びと昼寝",
+    "cursor.section.quiet": "静けさと集中",
+    "cursor.section.power": "電源とアイドル",
+    "cursor.section.sound": "音と動き",
+    "cursor.section.reacts": "起動と反応",
+    "cursor.hideArrow.note": "猫が追いかける間は通常の矢印を隠します。",
+    "cursor.dot.note": "クリックした場所に小さな点を表示し、ポインターを見失わないようにします。",
+    "cursor.typing.note": "入力中は邪魔にならない場所へ移動します。",
+    "cursor.naps.note": "しばらく静かだと、ひとりで休んだり眠ったりします。",
+    "cursor.quiet.note": "全画面のアプリが手前にある間は、音とエフェクトを止めます。",
+    "cursor.quietSystem.note": "アプリがマイクやカメラを使っている間は、音とエフェクトを止めます。",
+    "cursor.pauseBattery.note": "Mac がバッテリーで動いている間は、音とエフェクトを一時停止します。",
+    "cursor.pauseIdle.note": "キーボードやマウス操作が 2 分間ないと、音とエフェクトを一時停止します。",
+    "cursor.sounds.note": "すべての音をオンまたはオフにします。",
+    "cursor.login.note": "この Mac へのログイン時に Cat Cursor を開きます。"
   }
 }

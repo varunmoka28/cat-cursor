@@ -93,6 +93,7 @@ struct Studio: View {
     @State var tab = CommandLine.arguments.contains("--cursortab") ? 5 : 0
     @State private var confirmDelete: Style?
     @State private var speaking = false
+    var openCursorWindow: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -120,7 +121,7 @@ struct Studio: View {
                     Flow { ForEach(Act.allCases.filter { !$0.extra }) { a in Button(a.label) { stage.toys = model.toy; stage.play(a); model.sound(a, toy: stage.anim.toy) }.buttonStyle(Pill(look: model.look, on: stage.act == a)) } }
                 }.frame(maxWidth: .infinity)
 
-                Settings(model: model, tab: $tab, preview: stage.play).frame(width: 330)
+                Settings(model: model, tab: $tab, preview: stage.play, openWindow: openCursorWindow).frame(width: 330)
             }.padding(.horizontal, 20)
 
             gallery.padding(.top, 12)
@@ -188,6 +189,7 @@ struct Settings: View {
     @ObservedObject var model: Model
     @Binding var tab: Int
     let preview: (Act) -> Void
+    var openWindow: (() -> Void)? = nil
     static let tabs: [(key: String, part: Bit)] = [("edit.coat", .coat), ("edit.face", .pupilSize), ("edit.shape", .ears), ("edit.extras", .extras), ("edit.sticker", .edge), ("tab.cursor", .size), ("tab.breaks", .clock)]
     var body: some View {
         let pic = model.current.animal == .picture, open = pic && (1...3).contains(tab) ? 0 : tab, look = model.look
@@ -199,13 +201,23 @@ struct Settings: View {
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(L(Self.tabs[open].key)).font(.system(size: 15, weight: .bold)).padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
-                ScrollView { settingsPane(open).padding(14) }.id(open)
-            }.background(RoundedRectangle(cornerRadius: 16).fill(look.card))
+                Text(L(Self.tabs[open].key)).font(.system(size: 15, weight: .bold)).padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
+                Divider().opacity(0.35).padding(.horizontal, 14)
+                ScrollViewReader { sc in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Color.clear.frame(height: 1).id("top")
+                            settingsPane(open).padding(14).id(open)
+                        }
+                    }
+                    .onAppear { sc.scrollTo("top", anchor: .top) }
+                    .onChange(of: open) { _, _ in sc.scrollTo("top", anchor: .top) }
+                }
+            }.background(RoundedRectangle(cornerRadius: 16).fill(look.card)).clipShape(RoundedRectangle(cornerRadius: 16))
         }
     }
     @ViewBuilder private func settingsPane(_ open: Int) -> some View {
-        if open == 5 { CursorSettings(model: model, preview: preview) }
+        if open == 5 { CursorSettingsContent(model: model, preview: preview, openWindow: openWindow) }
         else if open == 6 { BreakSettings(model: model) }
         else { StyleEditor(model: model, tab: open) }
     }
@@ -346,47 +358,120 @@ struct BreakSettings: View {
     }
 }
 
-struct CursorSettings: View {
+/// The Cursor settings as a separate window. The Studio tab uses the content in its own scroll view.
+struct CursorSettingsView: View {
     @ObservedObject var model: Model
-    let preview: (Act) -> Void
+    @StateObject private var stage = Stage()
+    var body: some View {
+        ScrollView {
+            CursorSettingsContent(model: model, preview: stage.play, previewStage: stage, showsTitle: true).padding(20)
+        }
+        .background(model.look.page)
+        .preferredColorScheme(.light).tint(model.look.accent)
+        .frame(minWidth: 460, minHeight: 600)
+    }
+}
+
+/// Every Cursor setting in one scroll view. `openWindow` adds the button that opens the separate window.
+struct CursorSettingsContent: View {
+    @ObservedObject var model: Model
+    var preview: (Act) -> Void = { _ in }
+    var previewStage: Stage? = nil
+    var openWindow: (() -> Void)? = nil
+    var showsTitle = false
     @State private var listing = false
     @State private var motions = false
+
+    /// The fixed labels this view draws. The self test checks every one of them in every language.
+    static let keys: [String] = [
+        "cursor.settingsTitle", "cursor.openWindow",
+        "cursor.section.pointer", "cursor.section.play", "cursor.section.quiet", "cursor.section.power", "cursor.section.sound", "cursor.section.reacts",
+        "cursor.size", "cursor.opacity", "cursor.hideArrow", "cursor.hideArrow.note", "cursor.dot", "cursor.dot.note",
+        "cursor.typing", "cursor.typing.note", "cursor.naps", "cursor.naps.note", "cursor.quiet", "cursor.quiet.note",
+        "cursor.quietSystem", "cursor.quietSystem.note", "cursor.pauseBattery", "cursor.pauseBattery.note",
+        "cursor.pauseIdle", "cursor.pauseIdle.note", "cursor.sounds", "cursor.sounds.note", "cursor.volume",
+        "cursor.login", "cursor.login.note", "cursor.reactsTitle", "cursor.shortcut",
+        "toy.title", "toy.note", "audio.title", "motions.title",
+        "reacts.click", "reacts.drag", "reacts.scroll", "reacts.volume", "reacts.gentle", "reacts.hard", "reacts.opening", "reacts.alone"
+    ]
+
     private func slider(_ t: String, _ p: Bit, _ b: Binding<Double>, _ r: ClosedRange<Double>, _ done: (() -> Void)? = nil) -> some View { PlaySlider(label: L(t), part: p, look: model.look, style: model.current, range: r, value: b, done: done) }
-    private func toggle(_ t: String, _ b: Binding<Bool>) -> some View { Toggle(isOn: b) { Text(L(t)) }.toggleStyle(PlayToggle(look: model.look, style: model.current)) }
-    var body: some View {
+    private func toggle(_ t: String, _ note: String, _ b: Binding<Bool>) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Toggle(isOn: b) { Text(L(t)).font(.system(size: 12.5, weight: .semibold)) }.toggleStyle(PlayToggle(look: model.look, style: model.current))
+            Text(L(note)).font(.system(size: 11)).foregroundStyle(.black.opacity(0.62)).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            slider("cursor.size", .size, $model.size, 36...150); slider("cursor.opacity", .opacity, $model.opacity, 0.3...1)
-            Divider()
-            Tiles(label: L("toy.title"), look: model.look, tint: model.look.accent, items: Plaything.allCases.map { k in .init(id: k.rawValue, label: k.label, picture: Plaything.picture(k, 46), on: k == model.toy, pick: { model.toy = k }) }, across: 3)
-            Text(L("toy.note")).font(.system(size: 11.5)).foregroundStyle(.black.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
-            Divider()
-            toggle("cursor.hideArrow", $model.hidePointer)
-            toggle("cursor.dot", $model.showDot).disabled(!model.hidePointer)
-            toggle("cursor.typing", $model.hideTyping); toggle("cursor.naps", $model.naps)
-            toggle("cursor.quiet", $model.quietFullscreen)
-            toggle("cursor.quietSystem", $model.quietSystem)
-            toggle("cursor.pauseBattery", $model.pauseBattery)
-            toggle("cursor.pauseIdle", $model.pauseIdle)
-            Divider()
-            toggle("cursor.sounds", Binding(get: { model.sounds }, set: { model.sounds = $0; model.hear() }))
-            slider("cursor.volume", .volume, $model.soundVolume, 0.05...1) { model.hear() }.disabled(!model.sounds).opacity(model.sounds ? 1 : 0.45)
-            Button(L("audio.title")) { listing.toggle() }.buttonStyle(Pill(look: model.look, fill: .black.opacity(0.08)))
-                .popover(isPresented: $listing, arrowEdge: .leading) { AudioFeatures(model: model) }
-            Button(L("motions.title")) { motions.toggle() }.buttonStyle(Pill(look: model.look, fill: .black.opacity(0.08)))
-                .popover(isPresented: $motions, arrowEdge: .leading) { Motions(model: model, preview: preview) }
-            Divider()
-            toggle("cursor.login", Binding(get: { model.atLogin }, set: { model.atLogin = $0 }))
-            if let e = model.loginError { Text(e).font(.system(size: 11)).foregroundStyle(.red) }
-            Divider()
-            Text(L("cursor.reactsTitle")).font(.system(size: 12.5, weight: .bold))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(["click", "drag", "scroll", "volume", "gentle", "hard", "opening", "alone"].map { L("reacts.\($0)") }.joined(separator: "\n"))
-                ForEach(Act.groups, id: \.title) { group in
-                    Text(L(group.title)).bold().accessibilityAddTraits(.isHeader)
-                    Text(group.acts.map(\.label).joined(separator: "\n"))
+            Text(L(title)).font(.system(size: 12.5, weight: .bold)).foregroundStyle(.black.opacity(0.78)).accessibilityAddTraits(.isHeader)
+            content()
+        }
+        .padding(showsTitle ? 14 : 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16).fill(showsTitle ? model.look.card : Color.clear))
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            if showsTitle {
+                HStack(spacing: 10) {
+                    Image(nsImage: Still.badge(model.current, px: 72, look: model.look).map { NSImage(cgImage: $0, size: NSSize(width: 36, height: 36)) } ?? NSImage()).accessibilityHidden(true)
+                    Text(L("cursor.settingsTitle")).font(.system(size: 20, weight: .bold))
+                    Spacer(minLength: 0)
+                    if let previewStage { StageView(stage: previewStage, model: model).frame(width: 104, height: 96) }
                 }
-            }.font(.system(size: 12)).lineSpacing(4).foregroundStyle(.black.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
-            Text(L("cursor.shortcut", ["keys": "Control-Option-Command-C"])).font(.system(size: 12)).foregroundStyle(.black.opacity(0.65))
+            }
+            if let openWindow {
+                Button(action: openWindow) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "macwindow.on.rectangle").font(.system(size: 12, weight: .semibold))
+                        Text(L("cursor.openWindow")).font(.system(size: 12.5, weight: .bold))
+                    }.frame(maxWidth: .infinity).frame(height: 36).background(RoundedRectangle(cornerRadius: 12).fill(model.look.accent)).foregroundStyle(model.look.ink).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(L("cursor.openWindow"))
+            }
+            section("cursor.section.pointer") {
+                slider("cursor.size", .size, $model.size, 36...150)
+                slider("cursor.opacity", .opacity, $model.opacity, 0.3...1)
+                toggle("cursor.hideArrow", "cursor.hideArrow.note", $model.hidePointer)
+                toggle("cursor.dot", "cursor.dot.note", $model.showDot).disabled(!model.hidePointer)
+                toggle("cursor.typing", "cursor.typing.note", $model.hideTyping)
+            }
+            section("cursor.section.play") {
+                Tiles(label: L("toy.title"), look: model.look, tint: model.look.accent, items: Plaything.allCases.map { k in .init(id: k.rawValue, label: k.label, picture: Plaything.picture(k, 46), on: k == model.toy, pick: { model.toy = k }) }, across: 3)
+                Text(L("toy.note")).font(.system(size: 11.5)).foregroundStyle(.black.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
+                toggle("cursor.naps", "cursor.naps.note", $model.naps)
+            }
+            section("cursor.section.quiet") {
+                toggle("cursor.quiet", "cursor.quiet.note", $model.quietFullscreen)
+                toggle("cursor.quietSystem", "cursor.quietSystem.note", $model.quietSystem)
+            }
+            section("cursor.section.power") {
+                toggle("cursor.pauseBattery", "cursor.pauseBattery.note", $model.pauseBattery)
+                toggle("cursor.pauseIdle", "cursor.pauseIdle.note", $model.pauseIdle)
+            }
+            section("cursor.section.sound") {
+                toggle("cursor.sounds", "cursor.sounds.note", Binding(get: { model.sounds }, set: { model.sounds = $0; model.hear() }))
+                slider("cursor.volume", .volume, $model.soundVolume, 0.05...1) { model.hear() }.disabled(!model.sounds).opacity(model.sounds ? 1 : 0.45)
+                HStack(spacing: 8) {
+                    Button(L("audio.title")) { listing.toggle() }.buttonStyle(Pill(look: model.look, fill: .black.opacity(0.08)))
+                        .popover(isPresented: $listing, arrowEdge: .leading) { AudioFeatures(model: model) }
+                    Button(L("motions.title")) { motions.toggle() }.buttonStyle(Pill(look: model.look, fill: .black.opacity(0.08)))
+                        .popover(isPresented: $motions, arrowEdge: .leading) { Motions(model: model, preview: preview) }
+                }
+            }
+            section("cursor.section.reacts") {
+                toggle("cursor.login", "cursor.login.note", Binding(get: { model.atLogin }, set: { model.atLogin = $0 }))
+                if let e = model.loginError { Text(e).font(.system(size: 11)).foregroundStyle(.red) }
+                Text(L("cursor.reactsTitle")).font(.system(size: 12.5, weight: .bold))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(["click", "drag", "scroll", "volume", "gentle", "hard", "opening", "alone"].map { L("reacts.\($0)") }.joined(separator: "\n"))
+                    ForEach(Act.groups, id: \.title) { group in
+                        Text(L(group.title)).bold().accessibilityAddTraits(.isHeader)
+                        Text(group.acts.map(\.label).joined(separator: "\n"))
+                    }
+                }.font(.system(size: 12)).lineSpacing(4).foregroundStyle(.black.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
+                Text(L("cursor.shortcut", ["keys": "Control-Option-Command-C"])).font(.system(size: 12)).foregroundStyle(.black.opacity(0.65))
+            }
         }.font(.system(size: 12.5, weight: .medium)).foregroundStyle(.black).frame(maxWidth: .infinity, alignment: .leading)
     }
 }

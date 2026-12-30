@@ -251,6 +251,25 @@
     "word.tada": "¡TACHÁN!",
     "cursor.quietSystem": "Silencio cuando el sistema está en silencio",
     "cursor.pauseBattery": "Pausar con batería",
-    "cursor.pauseIdle": "Pausar cuando esté inactivo"
+    "cursor.pauseIdle": "Pausar cuando esté inactivo",
+    "menu.cursorSettings": "Ajustes del cursor…",
+    "cursor.settingsTitle": "Ajustes del cursor",
+    "cursor.openWindow": "Abrir en una ventana aparte",
+    "cursor.section.pointer": "Puntero y visibilidad",
+    "cursor.section.play": "Juego y siestas",
+    "cursor.section.quiet": "Silencio y concentración",
+    "cursor.section.power": "Energía e inactividad",
+    "cursor.section.sound": "Sonido y movimiento",
+    "cursor.section.reacts": "Inicio y reacciones",
+    "cursor.hideArrow.note": "Oculta la flecha normal mientras el gato la sigue.",
+    "cursor.dot.note": "Muestra un punto donde haces clic para que siempre encuentres el puntero.",
+    "cursor.typing.note": "Se aparta mientras escribes.",
+    "cursor.naps.note": "Descansa y se duerme solo tras unos segundos de calma.",
+    "cursor.quiet.note": "Desactiva sonidos y efectos cuando hay una app en pantalla completa delante.",
+    "cursor.quietSystem.note": "Desactiva sonidos y efectos mientras una app usa el micrófono o la cámara.",
+    "cursor.pauseBattery.note": "Pausa sonidos y efectos mientras el Mac funciona con batería.",
+    "cursor.pauseIdle.note": "Pausa sonidos y efectos tras dos minutos sin usar el teclado ni el ratón.",
+    "cursor.sounds.note": "Activa o desactiva todos los sonidos.",
+    "cursor.login.note": "Abre Cat Cursor al iniciar sesión en este Mac."
   }
 }

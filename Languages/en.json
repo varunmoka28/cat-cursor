@@ -258,6 +258,25 @@
     "word.tada": "TA-DA!",
     "cursor.quietSystem": "Quiet when the system is quiet",
     "cursor.pauseBattery": "Pause on battery",
-    "cursor.pauseIdle": "Pause when idle"
+    "cursor.pauseIdle": "Pause when idle",
+    "menu.cursorSettings": "Cursor settings…",
+    "cursor.settingsTitle": "Cursor settings",
+    "cursor.openWindow": "Open in separate window",
+    "cursor.section.pointer": "Pointer & visibility",
+    "cursor.section.play": "Play & naps",
+    "cursor.section.quiet": "Quiet & focus",
+    "cursor.section.power": "Power & idle",
+    "cursor.section.sound": "Sound & motion",
+    "cursor.section.reacts": "Startup & reactions",
+    "cursor.hideArrow.note": "Hides the regular arrow while the cat follows it.",
+    "cursor.dot.note": "Shows a small dot where you click so you can still find the pointer.",
+    "cursor.typing.note": "Moves out of the way while you type.",
+    "cursor.naps.note": "Rests and sleeps on its own after a few quiet seconds.",
+    "cursor.quiet.note": "Turns off sounds and effects while a full-screen app is in front.",
+    "cursor.quietSystem.note": "Turns off sounds and effects while an app uses the microphone or camera.",
+    "cursor.pauseBattery.note": "Pauses sounds and effects while the Mac runs on battery power.",
+    "cursor.pauseIdle.note": "Pauses sounds and effects after two minutes with no keyboard or mouse input.",
+    "cursor.sounds.note": "Turns all sounds on or off.",
+    "cursor.login.note": "Opens Cat Cursor when you log in to this Mac."
   }
 }

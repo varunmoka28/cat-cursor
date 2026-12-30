@@ -281,7 +281,7 @@ private struct Ears: Shape {
 }
 struct CatMenu: View {
     @ObservedObject var model: Model
-    var yarnOut: Bool, throwYarn: () -> Void, customize: () -> Void, quit: () -> Void
+    var yarnOut: Bool, throwYarn: () -> Void, customize: () -> Void, quit: () -> Void, cursorSettings: () -> Void = {}
     static let edge: CGFloat = 18                                  // room for the shadow
     var body: some View {
         let s = model.current, look = model.look, pic = s.animal == .picture, fur = pic ? "F3CB57" : (s.pattern.rawValue >= 6 ? s.fur2 : s.fur), dark = NSColor(hex: fur).luma < 0.55
@@ -315,6 +315,7 @@ struct CatMenu: View {
                     PlaySlider(label: L("cursor.size"), part: .size, look: look, style: s, range: 36...150, value: $model.size)
                     Toggle(isOn: Binding(get: { model.sounds }, set: { model.sounds = $0; model.hear() })) { Text(L("menu.sounds")).font(.system(size: 12.5, weight: .semibold)) }.toggleStyle(PlayToggle(look: look, style: s))
                     if model.breaks { Toggle(isOn: $model.quietToday) { Text(L("break.quiet")).font(.system(size: 12.5, weight: .semibold)) }.toggleStyle(PlayToggle(look: look, style: s)) }
+                    foot(L("menu.cursorSettings"), "slider.horizontal.3", cursorSettings)
                     HStack(spacing: 8) {
                         foot(L("menu.customize"), "paintbrush.fill", customize).keyboardShortcut(",", modifiers: .command)
                         foot(L("menu.quit"), "power", quit).keyboardShortcut("q", modifiers: .command)

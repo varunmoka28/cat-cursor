@@ -4,7 +4,7 @@ import SwiftUI
 
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = Model()
-    var overlay: Overlay!, item: NSStatusItem!, window: NSWindow?, panel: MenuPanel?
+    var overlay: Overlay!, item: NSStatusItem!, window: NSWindow?, panel: MenuPanel?, cursorWindow: NSWindow?
     private var hotKey: EventHotKeyRef?, iconWork: DispatchWorkItem?
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -15,9 +15,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         item.button?.target = self; item.button?.action = #selector(openMenu); item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         model.onToggle = { [weak self] on in on ? self?.overlay.start() : self?.overlay.stop() }
         model.onStyle = { [weak self] in self?.refreshIcons() }
-        model.onLook = { [weak self] in guard let self else { return }; self.refreshIcons(); self.window?.backgroundColor = NSColor(hex: self.model.look.pageHex); self.overlay.yarn.recolor() }
+        model.onLook = { [weak self] in guard let self else { return }; self.refreshIcons(); self.window?.backgroundColor = NSColor(hex: self.model.look.pageHex); self.cursorWindow?.backgroundColor = NSColor(hex: self.model.look.pageHex); self.overlay.yarn.recolor() }
         model.onTryBreak = { [weak self] in self?.overlay.remind() }
-        model.onLanguage = { [weak self] in self?.buildMainMenu() }
+        model.onLanguage = { [weak self] in guard let self else { return }; self.buildMainMenu(); self.cursorWindow?.title = L("cursor.settingsTitle") }
         refreshIcons(); registerHotKey(); buildMainMenu()
         if CommandLine.arguments.contains("--selftest") { SelfTest.run(overlay, model) ; return }
         if let i = CommandLine.arguments.firstIndex(of: "--breaktest"), CommandLine.arguments.count > i + 1 { SelfTest.breakTest(overlay, CommandLine.arguments[i + 1]); return }
@@ -61,7 +61,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func openMenu() {
         if let p = panel { p.close(); return }
         guard let b = item.button else { return }
-        let v = CatMenu(model: model, yarnOut: overlay.yarn.present, throwYarn: { [weak self] in self?.panel?.close(); self?.yarn() }, customize: { [weak self] in self?.panel?.close(); self?.openStudio() }, quit: { NSApp.terminate(nil) })
+        let v = CatMenu(model: model, yarnOut: overlay.yarn.present, throwYarn: { [weak self] in self?.panel?.close(); self?.yarn() }, customize: { [weak self] in self?.panel?.close(); self?.openStudio() }, quit: { NSApp.terminate(nil) }, cursorSettings: { [weak self] in self?.panel?.close(); self?.openCursorSettings() })
         let p = MenuPanel(v, under: b) { [weak self] in self?.panel = nil; self?.item.button?.highlight(false) }
         panel = p; p.makeKeyAndOrderFront(nil); DispatchQueue.main.async { p.makeFirstResponder(nil); b.highlight(self.panel != nil) }      // no ring around the first slider until Tab is pressed
     }
@@ -73,11 +73,29 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if window == nil {
             let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 940, height: 730), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Cat Cursor"; w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden; w.isReleasedWhenClosed = false; w.delegate = self
-            w.backgroundColor = NSColor(hex: model.look.pageHex); w.contentView = NSHostingView(rootView: Studio(model: model)); w.center(); window = w
+            w.backgroundColor = NSColor(hex: model.look.pageHex); w.contentView = NSHostingView(rootView: Studio(model: model, openCursorWindow: { [weak self] in self?.openCursorSettings() })); w.center(); window = w
         }
         NSApp.setActivationPolicy(.regular); window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
-    func windowWillClose(_ n: Notification) { model.save(); window?.contentView = nil; window = nil; NSApp.setActivationPolicy(.accessory) }
+    @objc func openCursorSettings() {
+        if cursorWindow == nil {
+            let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 500, height: 700), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            w.title = L("cursor.settingsTitle"); w.contentMinSize = NSSize(width: 460, height: 600); w.isReleasedWhenClosed = false; w.delegate = self
+            w.backgroundColor = NSColor(hex: model.look.pageHex)
+            w.contentView = NSHostingView(rootView: CursorSettingsView(model: model))
+            w.center(); cursorWindow = w
+        }
+        NSApp.setActivationPolicy(.regular); cursorWindow?.deminiaturize(nil); cursorWindow?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+    }
+    func windowWillClose(_ n: Notification) {
+        if let w = n.object as? NSWindow, w === cursorWindow {
+            cursorWindow?.contentView = nil; cursorWindow = nil
+            if window == nil { NSApp.setActivationPolicy(.accessory) }
+            return
+        }
+        model.save(); window?.contentView = nil; window = nil
+        if cursorWindow == nil { NSApp.setActivationPolicy(.accessory) }
+    }
 
     private func buildMainMenu() {     // gives text fields copy/paste and the usual shortcuts
         let main = NSMenu(), a = NSMenuItem(), e = NSMenuItem(), w = NSMenuItem(); main.items = [a, e, w]
@@ -110,6 +128,7 @@ if let i = args.firstIndex(of: "--motions") { guard args.count > i + 1 else { ex
 if let i = args.firstIndex(of: "--toys"), args.count > i + 1 { Still.toys(args[i + 1]); exit(0) }
 if let i = args.firstIndex(of: "--icon"), args.count > i + 2 { if let g = Still.appIcon(Style.builtins[0], px: Int(args[i + 1])!) { Still.png(g, args[i + 2]) }; exit(0) }
 if let i = args.firstIndex(of: "--badges"), args.count > i + 1 { for s in Style.builtins { if let g = Still.badge(s, px: 144) { Still.png(g, "\(args[i + 1])/badge-\(s.id).png") }; for k in Look.allCases { if let g = Still.appIcon(s, px: 256, look: k) { Still.png(g, "\(args[i + 1])/icon-\(k.rawValue)-\(s.id).png") } }; if let g = Still.image(s, heading: -2.2, scale: 3) { Still.png(g, "\(args[i + 1])/\(s.id).png") } }; exit(0) }
+if let i = args.firstIndex(of: "--snapcursor"), args.count > i + 1 { SelfTest.snapCursor(args[i + 1]); exit(0) }
 if args.contains("--logictest") { exit(SelfTest.logic() ? 0 : 1) }
 let app = NSApplication.shared, delegate = App()
 app.delegate = delegate
