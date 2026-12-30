@@ -1,5 +1,6 @@
 import AppKit
 import CoreAudio
+import IOKit.ps
 import QuartzCore
 
 /// Hides the real arrow system-wide. A background app needs this window-server property for the hide to stick.
@@ -27,18 +28,45 @@ enum SystemPointer {
 }
 
 enum SystemVolume {
-    static func read() -> Float? {
-        var dev = AudioDeviceID(0), n = UInt32(MemoryLayout<AudioDeviceID>.size)
-        var a = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &n, &dev) == noErr else { return nil }
-        var v = Float32(0); n = 4
-        a = AudioObjectPropertyAddress(mSelector: AudioObjectPropertySelector(0x766D7663) /* 'vmvc' main volume */, mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
-        guard AudioObjectGetPropertyData(dev, &a, 0, nil, &n, &v) == noErr else { return nil }
-        var mute = UInt32(0); n = 4
-        a.mSelector = kAudioDevicePropertyMute
-        if AudioObjectGetPropertyData(dev, &a, 0, nil, &n, &mute) == noErr, mute == 1 { return 0 }
-        return v
+    struct State {
+        var volume: Float?, muted: Bool?
+        var output: (id: UInt64, personal: Bool)
     }
+    static func read() -> State? {
+        var dev = AudioDeviceID(0), n: UInt32 = 4
+        var a = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &n, &dev) == noErr, dev != 0 else { return nil }
+        func property(_ selector: AudioObjectPropertySelector, global: Bool = false, object: AudioObjectID? = nil) -> UInt32? {
+            var value: UInt32 = 0, size: UInt32 = 4
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: global ? kAudioObjectPropertyScopeGlobal : kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+            guard AudioObjectGetPropertyData(object ?? dev, &address, 0, nil, &size, &value) == noErr else { return nil }
+            return value
+        }
+        let transport = property(kAudioDevicePropertyTransportType, global: true)
+        let source = property(kAudioDevicePropertyDataSource) ?? 0
+        let terminal = property(kAudioDevicePropertyStreams).flatMap {
+            property(kAudioStreamPropertyTerminalType, global: true, object: $0)
+        }
+        let headphones = source == 0x6864706E || source == kAudioStreamTerminalTypeHeadphones || terminal == kAudioStreamTerminalTypeHeadphones
+        let personal = headphones || transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+        let muted = property(kAudioDevicePropertyMute).map { $0 == 1 }
+        let volume = property(0x766D7663).map { muted == true ? 0 : Float(bitPattern: $0) } // 'vmvc' main volume
+        return State(volume: volume, muted: muted, output: (UInt64(dev) << 32 | UInt64(source), personal))
+    }
+}
+
+private func readBattery() -> (Int, Bool)? {
+    guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+          let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
+    for source in sources {
+        guard let d = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
+              d[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+              let state = d[kIOPSPowerSourceStateKey] as? String,
+              let level = d[kIOPSCurrentCapacityKey] as? Int, let capacity = d[kIOPSMaxCapacityKey] as? Int,
+              capacity > 0, (0...capacity).contains(level) else { continue }
+        return (100 * level / capacity, state == kIOPSACPowerValue)
+    }
+    return nil
 }
 
 func overlayWindow(_ size: CGSize, level: Int) -> NSWindow {
@@ -58,6 +86,14 @@ final class Overlay: NSObject {
     private var link: CADisplayLink?, before: CFTimeInterval = 0, slow: Double = 0, tick = 0
     private var counts: [UInt32] = [0, 0, 0], keys: UInt32 = 0, typingHidden = false, fade: CGFloat = 1
     private var scroll: CGFloat = 0, monitors: [Any] = [], volume: Float?, volumeEvent: Float?, busyUntil: CFTimeInterval = 0, menuOpen = false, observers: [NSObjectProtocol] = []
+    private var audio: SystemVolume.State?, battery: (Int, Bool)?
+    private var muteEvent = false, quitEvent = false, wakeEvent = false
+    private var screens: [CGRect] = []
+    private var hour = 12, day = 0
+    private func readDate() {
+        let c = Calendar.current.dateComponents([.year, .month, .day, .hour], from: Date())
+        hour = c.hour ?? 12; day = (c.year ?? 0) * 10000 + (c.month ?? 0) * 100 + (c.day ?? 0)
+    }
     private var arrowSig = "", glyphSig = ""
     let yarn = Yarn(), power = PowerLayer()
     /// Self-test only: replaces the real mouse.
@@ -80,8 +116,14 @@ final class Overlay: NSObject {
         guard !running else { return }
         running = true; before = 0
         counts = readCounts(); keys = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
-        volume = SystemVolume.read(); arrowSig = Self.signature(NSCursor.arrow)
-        follower.jump(to: CGPoint(x: NSEvent.mouseLocation.x + 60, y: NSEvent.mouseLocation.y + 30))
+        screens = NSScreen.screens.map(\.frame)
+        readDate(); follower.morningDay = model.morningDay
+        // Baseline only: neither the initial device state nor the cat's entrance is user activity.
+        audio = SystemVolume.read(); volume = audio?.volume; battery = readBattery()
+        muteEvent = false; quitEvent = false; wakeEvent = false; volumeEvent = nil
+        arrowSig = Self.signature(NSCursor.arrow)
+        let pointer = NSEvent.mouseLocation
+        follower.jump(to: CGPoint(x: pointer.x + 60, y: pointer.y + 30), pointer: pointer)
         win.orderFrontRegardless(); dotWin.orderFrontRegardless()
         let onScroll: (NSEvent) -> Void = { [weak self] e in self?.scroll += e.scrollingDeltaY == 0 ? e.scrollingDeltaX : e.scrollingDeltaY }
         if let g = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel, handler: onScroll) { monitors.append(g) }
@@ -89,6 +131,12 @@ final class Overlay: NSObject {
         let nc = NSWorkspace.shared.notificationCenter
         observers = [nc.addObserver(forName: NSWorkspace.willLaunchApplicationNotification, object: nil, queue: .main) { [weak self] _ in self?.busyUntil = CACurrentMediaTime() + 12 },
                      nc.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] _ in self?.busyUntil = min(self?.busyUntil ?? 0, CACurrentMediaTime() + 0.8) }]
+        observers.append(nc.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.activationPolicy == .regular, app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+            self?.quitEvent = true
+        })
+        observers.append(nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.wakeEvent = true })
         makeLink()
     }
     func stop() {
@@ -115,14 +163,31 @@ final class Overlay: NSObject {
         let c = readCounts()
         m.leftClicks = Int(c[0] &- counts[0]); m.rightClicks = Int(c[1] &- counts[1]); m.otherClicks = Int(c[2] &- counts[2]); counts = c
         m.scroll = scroll; scroll = 0; m.volume = volumeEvent; volumeEvent = nil
+        m.battery = battery; m.output = audio?.output; m.uptime = CACurrentMediaTime()
+        m.muted = muteEvent; m.quit = quitEvent; m.woke = wakeEvent
+        muteEvent = false; quitEvent = false; wakeEvent = false
+        m.hour = hour; m.day = day; m.screens = screens; m.hidden = typingHidden
         m.busy = CACurrentMediaTime() < busyUntil; m.small = menuOpen
         m.typed = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown) != keys
         return m
     }
 
+    /// Another output that is already muted is a switch, not a mute.
+    static func muted(_ old: SystemVolume.State?, _ new: SystemVolume.State) -> Bool { old?.output.id == new.output.id && old?.muted == false && new.muted == true }
+    /// Napping costs next to nothing: drop the frame rate when little is happening. Extra acts are short and need every frame.
+    static func rate(_ act: Act, idle: Double, still: Bool) -> Float {
+        act == .sleep && idle > 45 ? 15 : (idle > 1.5 && still && act != .play && !act.extra ? 30 : 60)
+    }
+
     /// Things that only need checking a few times a second.
     private func slowPoll() {
-        if let v = SystemVolume.read() { if let o = volume, abs(o - v) > 0.004 { volumeEvent = v }; volume = v }
+        readDate(); screens = NSScreen.screens.map(\.frame)
+        if let state = SystemVolume.read() {
+            if let v = state.volume { if let o = volume, abs(o - v) > 0.004 { volumeEvent = v }; volume = v }
+            muteEvent = Self.muted(audio, state)
+            audio = state
+        }
+        battery = readBattery()
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
         menuOpen = list.contains { ($0[kCGWindowLayer as String] as? Int) == 101 }
         // Only the arrow is replaced. Text, hand and resize pointers carry meaning, so show those as they are.
@@ -152,10 +217,12 @@ final class Overlay: NSObject {
 
         if model.hidePointer, script == nil { if tick % 6 == 0 { SystemPointer.hide() } } else { SystemPointer.show() }
         let k = CGFloat(model.size) / 100
-        follower.size = k; follower.allowSleep = model.naps; follower.toy = model.toy
+        follower.size = k; follower.allowSleep = model.naps; follower.toy = model.toy; follower.mutedMotions = model.mutedMotions
         let wasP = follower.pos
+        let morning = follower.morningDay
         follower.step(dt, m)
-        if script == nil, let c = follower.cue { model.sound(c) }
+        if script == nil, morning != follower.morningDay { model.morningDay = follower.morningDay }
+        if script == nil, let c = follower.cue { model.sound(c, toy: follower.anim.toy) }
 
         // Step aside while typing, like the normal pointer does.
         let kc = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
@@ -180,9 +247,7 @@ final class Overlay: NSObject {
         dotWin.setFrameOrigin(CGPoint(x: m.p.x - 48, y: m.p.y - 48))
         yarn.step(dt, pointer: m.p, held: m.left, catDrag: false)
 
-        // Napping costs next to nothing: drop the frame rate when little is happening.
-        let quiet = follower.idle > 1.5 && hypot(follower.pos.x - wasP.x, follower.pos.y - wasP.y) < 0.05 && !yarn.moving && !power.showing && follower.anim.act != .play
-        let want: Float = follower.anim.act == .sleep && follower.idle > 45 ? 15 : (quiet ? 30 : 60)
+        let want = Self.rate(follower.anim.act, idle: follower.idle, still: hypot(follower.pos.x - wasP.x, follower.pos.y - wasP.y) < 0.05 && !yarn.moving && !power.showing)
         if l.preferredFrameRateRange.preferred != want { l.preferredFrameRateRange = CAFrameRateRange(minimum: min(15, want), maximum: want == 60 ? 120 : want, preferred: want) }
     }
 

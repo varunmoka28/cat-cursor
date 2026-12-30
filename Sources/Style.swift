@@ -57,6 +57,7 @@ struct Style: Codable, Identifiable, Equatable {
     var emoji = "🐸"
     var imageFile: String? = nil
     var hero: Power? = nil          // optional, so styles saved before heroes existed still open
+    var voice: String? = nil, recording: String? = nil        // a cat's meow: one of Sounds.meows, or a recording of your own, kept when you try another
     var power: Power { get { hero ?? .none } set { hero = newValue == .none ? nil : newValue } }
 
     static let builtins: [Style] = [

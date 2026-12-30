@@ -40,7 +40,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } }
         }
     }
-    func applicationWillTerminate(_ n: Notification) { model.save(); overlay?.stop() }
+    func applicationWillTerminate(_ n: Notification) { model.save(); overlay?.stop(); Sounds.shared.stop() }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows f: Bool) -> Bool { openStudio(); return true }
 
     /// The menu bar and Dock icons follow the chosen style.
@@ -93,6 +93,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 let args = CommandLine.arguments
 if let i = args.firstIndex(of: "--sheet"), args.count > i + 1 { Still.sheet(args[i + 1]); exit(0) }
 if let i = args.firstIndex(of: "--heroes"), args.count > i + 1 { Still.heroes(args[i + 1]); exit(0) }
+if let i = args.firstIndex(of: "--motions") { guard args.count > i + 1 else { exit(2) }; Still.motions(args[i + 1]); exit(0) }
 if let i = args.firstIndex(of: "--toys"), args.count > i + 1 { Still.toys(args[i + 1]); exit(0) }
 if let i = args.firstIndex(of: "--icon"), args.count > i + 2 { if let g = Still.appIcon(Style.builtins[0], px: Int(args[i + 1])!) { Still.png(g, args[i + 2]) }; exit(0) }
 if let i = args.firstIndex(of: "--badges"), args.count > i + 1 { for s in Style.builtins { if let g = Still.badge(s, px: 144) { Still.png(g, "\(args[i + 1])/badge-\(s.id).png") }; for k in Look.allCases { if let g = Still.appIcon(s, px: 256, look: k) { Still.png(g, "\(args[i + 1])/icon-\(k.rawValue)-\(s.id).png") } }; if let g = Still.image(s, heading: -2.2, scale: 3) { Still.png(g, "\(args[i + 1])/\(s.id).png") } }; exit(0) }

@@ -125,6 +125,12 @@ static float4 shade(float2 at, constant U &u, constant Prim *pr) {
     else if (part == 11) col = float3(.985, .98, .96) * mix(.9, 1.0, clamp(nrm.y + .8, 0.0, 1.0));
     if (part == 11 && u.p2.z < 5 && u.p3.w == 1) col = float3(.95, .75, .25) * mix(.8, 1.05, clamp(nrm.y + .7, 0.0, 1.0));
 
+    // Keep a raised paw legible against a matching coat, especially Midnight.
+    if (part == 7 || part == 4 || part == 6) {
+        float light = part == 7 ? .72 : .5 * T;
+        light *= 1 - smoothstep(.1, .25, dot(col, float3(.3, .59, .11)));       // near-black only: tan and white paws keep their own colour
+        col = mix(col, u.line.rgb, light * u.headF.w);
+    }
     // Gently darker towards the ground, which gives light coats some volume
     col *= mix(float3(.945, .925, .90), float3(1), smoothstep(-3.0, -.6, (p.y - u.headC.y) / u.headC.w));
 

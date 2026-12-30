@@ -117,10 +117,10 @@ struct Studio: View {
                             Button(L("stage.bones")) { stage.bones.toggle() }.buttonStyle(Pill(look: model.look, on: stage.bones)).disabled(model.current.animal == .picture)
                         }
                     }
-                    Flow { ForEach(Act.allCases) { a in Button(a.label) { stage.toys = model.toy; stage.play(a); model.sound(a) }.buttonStyle(Pill(look: model.look, on: stage.act == a)) } }
+                    Flow { ForEach(Act.allCases.filter { !$0.extra }) { a in Button(a.label) { stage.toys = model.toy; stage.play(a); model.sound(a, toy: stage.anim.toy) }.buttonStyle(Pill(look: model.look, on: stage.act == a)) } }
                 }.frame(maxWidth: .infinity)
 
-                Settings(model: model, tab: $tab).frame(width: 330)
+                Settings(model: model, tab: $tab, preview: stage.play).frame(width: 330)
             }.padding(.horizontal, 20)
 
             gallery.padding(.top, 12)
@@ -187,6 +187,7 @@ struct Studio: View {
 struct Settings: View {
     @ObservedObject var model: Model
     @Binding var tab: Int
+    let preview: (Act) -> Void
     static let tabs: [(key: String, part: Bit)] = [("edit.coat", .coat), ("edit.face", .pupilSize), ("edit.shape", .ears), ("edit.extras", .extras), ("edit.sticker", .edge), ("tab.cursor", .size)]
     var body: some View {
         let pic = model.current.animal == .picture, open = pic && (1...3).contains(tab) ? 0 : tab, look = model.look
@@ -199,7 +200,7 @@ struct Settings: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(L(Self.tabs[open].key)).font(.system(size: 15, weight: .bold)).padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
-                ScrollView { Group { if open == 5 { CursorSettings(model: model) } else { StyleEditor(model: model, tab: open) } }.padding(14) }.id(open)
+                ScrollView { Group { if open == 5 { CursorSettings(model: model, preview: preview) } else { StyleEditor(model: model, tab: open) } }.padding(14) }.id(open)
             }.background(RoundedRectangle(cornerRadius: 16).fill(look.card))
         }
     }
@@ -268,8 +269,64 @@ struct StyleEditor: View {
     }
 }
 
+/// Every sound the character makes: play it, or switch it off on its own.
+struct AudioFeatures: View {
+    @ObservedObject var model: Model
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L("audio.title")).font(.system(size: 15, weight: .bold))
+            ForEach(Sounds.list.filter { Sounds.name($0.act, model.current.animal) != nil }, id: \.act) { s in
+                let text = L(s.text, ["word": model.current.says])
+                HStack(spacing: 10) {
+                    Button { model.play(s.act, toy: model.toy.pick) } label: { Label(text, systemImage: "play.fill").labelStyle(.iconOnly).font(.system(size: 11)).foregroundStyle(model.look.ink).frame(width: 28, height: 28).background(Circle().fill(model.look.accent)).contentShape(Circle()) }.buttonStyle(.plain)
+                    Toggle(isOn: Binding(get: { !model.muted.contains(s.act) }, set: { if $0 { model.muted.remove(s.act) } else { model.muted.insert(s.act) } })) { Text(text).fixedSize(horizontal: false, vertical: true) }
+                        .toggleStyle(PlayToggle(look: model.look, style: model.current)).disabled(!model.sounds)
+                }
+                if s.act == .meow, model.current.animal == .cat { meows }
+            }
+        }.font(.system(size: 12.5, weight: .medium)).padding(16).frame(width: 350).background(model.look.card).foregroundStyle(.black).preferredColorScheme(.light)
+    }
+    /// A cat's meow: one of ours, or a recording of your own.
+    private var meows: some View {
+        let now = model.current.voice ?? Sounds.meows[0]
+        return Flow {
+            ForEach(Sounds.meows, id: \.self) { m in Button(L("meow.\(m)")) { model.choose(m == Sounds.meows[0] ? nil : m) }.buttonStyle(Pill(look: model.look, on: now == m, fill: .black.opacity(0.08))) }
+            Button(L("audio.own")) { if let r = model.current.recording, r != now { model.choose(r) } else { model.chooseMeow() } }.buttonStyle(Pill(look: model.look, on: now.contains("."), fill: .black.opacity(0.08)))
+        }
+    }
+}
+
+struct Motions: View {
+    @ObservedObject var model: Model
+    let preview: (Act) -> Void
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 9) {
+                ForEach(Act.groups, id: \.title) { group in
+                    Text(L(group.title)).font(.system(size: 15, weight: .bold)).padding(.top, 5).accessibilityAddTraits(.isHeader)
+                    ForEach(group.acts) { a in
+                        HStack(spacing: 10) {
+                            Button { preview(a) } label: {
+                                Label(a.label, systemImage: "play.fill").labelStyle(.iconOnly).font(.system(size: 11))
+                                    .foregroundStyle(model.look.ink).frame(width: 28, height: 28).background(Circle().fill(model.look.accent)).contentShape(Circle())
+                            }.buttonStyle(.plain)
+                            Toggle(isOn: Binding(get: { !model.mutedMotions.contains(a) }, set: {
+                                if $0 { model.mutedMotions.remove(a) } else { model.mutedMotions.insert(a) }
+                            })) { Text(a.label).fixedSize(horizontal: false, vertical: true) }
+                                .toggleStyle(PlayToggle(look: model.look, style: model.current))
+                        }
+                    }
+                }
+            }.padding(16)
+        }.font(.system(size: 12.5, weight: .medium)).frame(width: 340, height: 430).background(model.look.card).foregroundStyle(.black).preferredColorScheme(.light)
+    }
+}
+
 struct CursorSettings: View {
     @ObservedObject var model: Model
+    let preview: (Act) -> Void
+    @State private var listing = false
+    @State private var motions = false
     private func slider(_ t: String, _ p: Bit, _ b: Binding<Double>, _ r: ClosedRange<Double>, _ done: (() -> Void)? = nil) -> some View { PlaySlider(label: L(t), part: p, look: model.look, style: model.current, range: r, value: b, done: done) }
     private func toggle(_ t: String, _ b: Binding<Bool>) -> some View { Toggle(isOn: b) { Text(L(t)) }.toggleStyle(PlayToggle(look: model.look, style: model.current)) }
     var body: some View {
@@ -283,14 +340,24 @@ struct CursorSettings: View {
             toggle("cursor.dot", $model.showDot).disabled(!model.hidePointer)
             toggle("cursor.typing", $model.hideTyping); toggle("cursor.naps", $model.naps)
             Divider()
-            toggle("cursor.sounds", Binding(get: { model.sounds }, set: { model.sounds = $0; model.sound(.meow) }))
-            slider("cursor.volume", .volume, $model.soundVolume, 0.05...1) { model.sound(.meow) }.disabled(!model.sounds).opacity(model.sounds ? 1 : 0.45)
+            toggle("cursor.sounds", Binding(get: { model.sounds }, set: { model.sounds = $0; model.hear() }))
+            slider("cursor.volume", .volume, $model.soundVolume, 0.05...1) { model.hear() }.disabled(!model.sounds).opacity(model.sounds ? 1 : 0.45)
+            Button(L("audio.title")) { listing.toggle() }.buttonStyle(Pill(look: model.look, fill: .black.opacity(0.08)))
+                .popover(isPresented: $listing, arrowEdge: .leading) { AudioFeatures(model: model) }
+            Button(L("motions.title")) { motions.toggle() }.buttonStyle(Pill(look: model.look, fill: .black.opacity(0.08)))
+                .popover(isPresented: $motions, arrowEdge: .leading) { Motions(model: model, preview: preview) }
             Divider()
             toggle("cursor.login", Binding(get: { model.atLogin }, set: { model.atLogin = $0 }))
             if let e = model.loginError { Text(e).font(.system(size: 11)).foregroundStyle(.red) }
             Divider()
             Text(L("cursor.reactsTitle")).font(.system(size: 12.5, weight: .bold))
-            Text(["click", "drag", "scroll", "volume", "gentle", "hard", "opening", "alone"].map { L("reacts.\($0)") }.joined(separator: "\n")).font(.system(size: 12)).lineSpacing(4).foregroundStyle(.black.opacity(0.65))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(["click", "drag", "scroll", "volume", "gentle", "hard", "opening", "alone"].map { L("reacts.\($0)") }.joined(separator: "\n"))
+                ForEach(Act.groups, id: \.title) { group in
+                    Text(L(group.title)).bold().accessibilityAddTraits(.isHeader)
+                    Text(group.acts.map(\.label).joined(separator: "\n"))
+                }
+            }.font(.system(size: 12)).lineSpacing(4).foregroundStyle(.black.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
             Text(L("cursor.shortcut", ["keys": "Control-Option-Command-C"])).font(.system(size: 12)).foregroundStyle(.black.opacity(0.65))
         }.font(.system(size: 12.5, weight: .medium)).foregroundStyle(.black).frame(maxWidth: .infinity, alignment: .leading)
     }

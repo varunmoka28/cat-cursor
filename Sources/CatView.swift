@@ -41,7 +41,7 @@ final class CatView: NSView {
         let want = Effects.active(a) || (bones && !pic)
         if want { fx.paint = { Effects.draw($0, a, f, s, bones: bones && !pic) }; fx.setNeedsDisplay(); fx.displayIfNeeded() }
         else if fxShown { fx.paint = nil; fx.setNeedsDisplay(); fx.displayIfNeeded() }
-        fx.zPosition = a.act == .play && sin(a.heading) > 0.1 ? -1 : 1      // a toy on the far side goes behind the cat
+        fx.zPosition = (a.act == .play || a.act == .eatBowl) && sin(a.heading) > 0.1 ? -1 : 1      // a toy on the far side goes behind the cat
         fxShown = want
     }
 
@@ -60,6 +60,35 @@ final class CatView: NSView {
         case .sleep: let k = min(1, t * 2); sy = 1 - 0.28 * k + sin(T * 1.6) * 0.03; sx = 1 + 0.14 * k
         case .meow: sy = 1 + sin(min(1, t) * .pi) * 0.14; sx = 2 - sy
         case .stretch, .wake: sx = 1 + sin(min(1, t) * .pi) * 0.22; sy = 2 - sx
+        case .lickPaw: rot = left * (0.18 + sin(t * 11) * 0.09)
+        case .washFace: rot = left * 0.22 + cos(t * 8) * 0.14; y = sin(t * 8) * 4
+        case .scratchEar: rot = left * 0.28 + sin(t * 32) * 0.06
+        case .lookAround: rot = sin(t * 3.1) * 0.21; y = max(0, t - 2) * 6
+        case .catchFly: y = CGFloat(a.pose.lift); rot = sin(t * 6) * 0.1
+        case .bellyUp: rot = CGFloat(a.pose.rollX)
+        case .sneeze: sy += CGFloat(a.pose.squash); sx = 2 - sy; rot = left * (1 - sy)
+        case .dream, .turnOver:
+            sy = 0.72 + sin(T * 1.6) * 0.03; sx = 1.14
+            rot = a.act == .dream ? sin(t * 25) * 0.04 : sin(t * .pi / 2) * 0.52 * left
+        case .morningStretch: sx += sin(t * 2.094) * 0.22; sy = 2 - sx
+        case .nodOff: rot = left * (63 - CGFloat(a.pose.head.z)) / 65; y = CGFloat(a.pose.lift)
+        case .pounce: y = CGFloat(a.pose.lift); sy += CGFloat(a.pose.squash); sx = 2 - sy
+        case .knead: rot = sin(t * 2 * .pi) * 0.13; sy -= abs(sin(t * 2 * .pi)) * 0.1
+        case .boxing: y = abs(sin(t * 20)) * 6; rot = sin(t * 20) * 0.2
+        case .chaseTail: rot = CGFloat(a.spin) * left + sin(t * 13) * 0.1
+        case .skid: rot = -left * 0.34; x = left * max(0, 20 - 40 * t)
+        case .buttWiggle: x = sin(t * 21) * 7; sy = 0.8; sx = 1.12
+        case .flop: rot = CGFloat(a.pose.rollX); sx += sin(t * .pi / 2) * 0.1
+        case .pressGlass: sx = 1.22; sy = 0.82; rot = left * 0.16
+        case .peek: sy = 0.54 + CGFloat(a.pose.head.z) / 110
+        case .coverEars: sy -= 0.2; sx += 0.12; rot = sin(t * 16) * 0.04
+        case .puffUp: sy += 0.18 * CGFloat(a.pose.puff); sx = sy
+        case .droop: sy -= min(1, t / 1.5) * 0.28; rot = left * (1 - sy)
+        case .eatBowl: sy = 0.81 - 0.08 * sin(t * 11); rot = left * 0.24
+        case .bobHead: y = sin(t * 11.22) * 6; rot = sin(t * 5.61) * 0.22
+        case .wave: rot = sin(t * 16) * 0.2
+        case .bigYawn: sy += 0.17 * CGFloat(a.pose.mouth); sx = 2 - sy
+        case .breakTap: y = 9 * abs(sin(3 * .pi * max(0, min(1, (t - 0.32) / 1.35))))
         case .loading: rot = sin(T * 3) * 0.15
         case .play: rot = left * 0.08 + sin(T * 8) * 0.1; y = abs(sin(T * 4)) * 7; sy = 1 + sin(T * 8) * 0.05; sx = 2 - sy
         default: sy = 1 + sin(T * 2.4) * 0.025; sx = 2 - sy
@@ -67,7 +96,7 @@ final class CatView: NSView {
         let D: CGFloat = 78 * u
         stickerShadow.path = CGPath(ellipseIn: CGRect(x: 122 * u - 28 * u * sx, y: 50 * u, width: 60 * u * sx, height: 16 * u), transform: nil)
         sticker.bounds = CGRect(x: 0, y: 0, width: D, height: D)
-        let spin = a.act == .roll || a.act == .fall
+        let spin = a.act == .roll || a.act == .fall || a.act == .bellyUp || a.act == .flop || a.act == .chaseTail
         sticker.anchorPoint = CGPoint(x: 0.5, y: spin ? 0.5 : (s.imageFile == nil ? 0.2 : 0.08))
         sticker.position = CGPoint(x: (120 + x) * u, y: (58 + y) * u + (spin ? D * 0.42 : 0))
         sticker.transform = CATransform3DScale(CATransform3DMakeRotation(rot, 0, 0, 1), sx, sy, 1)

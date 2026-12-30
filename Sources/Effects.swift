@@ -3,7 +3,7 @@ import AppKit
 /// Hand-drawn extras around the character: speech bubble, Zzz, hearts, stars, tap marks.
 enum Effects {
     static func active(_ a: Animator) -> Bool {
-        if a.toyShow > 0.02 { return true }
+        if a.toyShow > 0.02 || a.act == .eatBowl || a.act.dreaming { return true }
         switch a.act {
         case .leftPaw, .rightPaw, .bothPaws, .sleep, .meow, .purr, .fall: return true
         default: return false
@@ -11,10 +11,10 @@ enum Effects {
     }
 
     static func draw(_ c: CGContext, _ a: Animator, _ f: RigFrame, _ s: Style, bones: Bool = false) {
-        let t = CGFloat(a.t), head = CGPoint(x: CGFloat(f.head.x), y: CGFloat(f.head.y)), top = CGFloat(f.earTop.y)
+        let t = CGFloat(a.sleepTime), head = CGPoint(x: CGFloat(f.head.x), y: CGFloat(f.head.y)), top = CGFloat(f.earTop.y)
         let accent = NSColor(hex: s.accent), white = NSColor(hex: "FAFAF7")
         c.setLineCap(.round); c.setLineJoin(.round)
-        if a.toyShow > 0.02 { Plaything.draw(c, a) }
+        if a.toyShow > 0.02 || a.act == .eatBowl { Plaything.draw(c, a) }
         switch a.act {
         case .leftPaw, .rightPaw, .bothPaws:
             let k = (t - 0.09) / 0.3
@@ -26,7 +26,8 @@ enum Effects {
                 let u = CGPoint(x: cos(g), y: sin(g) * 0.75)
                 line(c, [CGPoint(x: p.x + u.x * r0, y: p.y + u.y * r0), CGPoint(x: p.x + u.x * r1, y: p.y + u.y * r1)], NSColor(white: 0.1, alpha: 1 - k), 1.7, halo: white.withAlphaComponent(0.8 * (1 - k)))
             }
-        case .sleep where t > 1.2:
+        case .sleep, .dream, .turnOver:
+            guard t > 1.2 else { break }
             for i in 0..<3 {
                 let k = ((t - 1.2) / 2.7 + CGFloat(i) / 3).truncatingRemainder(dividingBy: 1)
                 guard t - 1.2 > CGFloat(i) * 0.9 * 0 else { continue }

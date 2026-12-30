@@ -8,6 +8,14 @@ enum Plaything: String, CaseIterable, Identifiable {
     var label: String { L("toy.\(rawValue)") }
     static let real: [Plaything] = [.yarn, .mouse, .feather, .fish]
     var pick: Plaything { self == .any ? Self.real.randomElement()! : self == .none ? .yarn : self }
+    var soundAt: Float {
+        switch self {
+        case .mouse: return 3.1     // lands on it
+        case .feather: return 2.1   // first jump
+        case .fish: return 2.5      // in its paws
+        default: return 3           // high toss of the yarn
+        }
+    }
 
     /// Where the toy is after `t` seconds of play, in cat space (x forward, y left, z up). The cat's pose follows the same clock.
     struct Spot { var p = V3(42, 0, 8), turn: Float = 0, back = false }
@@ -92,19 +100,22 @@ enum Plaything: String, CaseIterable, Identifiable {
 
     // ---- drawings
     static func draw(_ c: CGContext, _ a: Animator) {
-        let s = a.toy.spot(a.toyTime), h = a.heading, k = CGFloat(a.toyShow)
+        let bowl = a.act == .eatBowl
+        let s = bowl ? Spot(p: V3(44, 0, 7)) : a.toy.spot(a.toyTime), h = a.heading
+        let k = bowl ? CGFloat(smooth(a.t / 0.26) * smooth((3 - a.t) / 0.25)) : CGFloat(a.toyShow)
+        guard k > 0 else { return }
         func on(_ v: V3) -> CGPoint { CGPoint(x: 120 + CGFloat(v.x * cos(h) - v.y * sin(h)), y: 58 + CGFloat((v.x * sin(h) + v.y * cos(h)) * 0.42 + v.z * 0.9075)) }
         let p = on(s.p), low = on(V3(s.p.x, s.p.y, 0)), far = max(0.4, 1 - CGFloat(s.p.z) / 90)
-        c.saveGState(); c.setFillColor(NSColor(white: 0, alpha: 0.15 * k * far).cgColor); let w: CGFloat = a.toy == .fish ? 26 : 19; c.fillEllipse(in: CGRect(x: low.x - w / 2 * far + 2, y: low.y - 4, width: w * far, height: 6.5 * far)); c.restoreGState()
-        if a.toy == .feather {                                  // the string goes up and fades
+        c.saveGState(); c.setFillColor(NSColor(white: 0, alpha: 0.15 * k * far).cgColor); let w: CGFloat = bowl ? 32 : (a.toy == .fish ? 26 : 19); c.fillEllipse(in: CGRect(x: low.x - w / 2 * far + 2, y: low.y - 4, width: w * far, height: 6.5 * far)); c.restoreGState()
+        if !bowl && a.toy == .feather {                                  // the string goes up and fades
             let top = CGPoint(x: 120 + (p.x - 120) * 0.45, y: CGFloat(canvasH) - 4)
             for i in 0..<14 { let f = CGFloat(i) / 14, g = CGFloat(i + 1) / 14; c.setStrokeColor(NSColor(hex: "8A6A5A").withAlphaComponent((1 - f) * 0.9 * k).cgColor); c.setLineWidth(1.3)
                 func at(_ q: CGFloat) -> CGPoint { CGPoint(x: p.x + (top.x - p.x) * q * q, y: p.y + (top.y - p.y) * q) }; c.move(to: at(f)); c.addLine(to: at(g)); c.strokePath() }
         }
-        c.saveGState(); c.translateBy(x: p.x, y: p.y); c.scaleBy(x: k * (s.back ? -1 : 1), y: k); c.rotate(by: CGFloat(s.turn) * (cos(h) <= 0 ? -1 : 1)); a.toy.paint(c, CGFloat(a.toyTime)); c.restoreGState()
+        c.saveGState(); c.translateBy(x: p.x, y: p.y); c.scaleBy(x: k * (s.back ? -1 : 1), y: k); c.rotate(by: CGFloat(s.turn) * (cos(h) <= 0 ? -1 : 1)); a.toy.paint(c, CGFloat(a.toyTime), bowl: bowl); c.restoreGState()
     }
     /// One toy around (0, 0), about 26 units wide.
-    func paint(_ c: CGContext, _ t: CGFloat) {
+    func paint(_ c: CGContext, _ t: CGFloat, bowl: Bool = false) {
         c.setLineCap(.round); c.setLineJoin(.round)
         func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         func path(_ f: (CGMutablePath) -> Void) -> CGPath { let p = CGMutablePath(); f(p); return p }
@@ -112,6 +123,17 @@ enum Plaything: String, CaseIterable, Identifiable {
         func edge(_ l: [CGPath]) { c.setStrokeColor(NSColor(hex: "FAFAF7").cgColor); c.setLineWidth(3.6); for p in l { c.addPath(p); c.strokePath() } }
         func fill(_ p: CGPath, _ k: String) { c.addPath(p); c.setFillColor(NSColor(hex: k).cgColor); c.fillPath(); c.addPath(p); c.setStrokeColor(NSColor(white: 0, alpha: 0.22).cgColor); c.setLineWidth(0.7); c.strokePath() }
         func line(_ p: CGPath, _ k: String, _ w: CGFloat, _ al: CGFloat = 1) { c.addPath(p); c.setStrokeColor(NSColor(hex: k).withAlphaComponent(al).cgColor); c.setLineWidth(w); c.strokePath() }
+        if bowl {
+            let dish = path {
+                $0.move(to: pt(-15, 4)); $0.addLine(to: pt(-11, -6))
+                $0.addQuadCurve(to: pt(11, -6), control: pt(0, -10))
+                $0.addLine(to: pt(15, 4)); $0.closeSubpath()
+            }
+            let rim = oval(0, 4, 15, 4.5)
+            edge([dish, rim]); fill(dish, "D44D45"); fill(rim, "FFAD7D"); fill(oval(0, 4, 12, 3), "733C26")
+            for x in [-7, -2, 4, 8] as [CGFloat] { fill(oval(x, 5 + cos(x), 2.4, 1.8), "D88B3E") }
+            return
+        }
         switch self {
         case .mouse:
             let wag = sin(t * 14) * 3

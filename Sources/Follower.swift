@@ -8,6 +8,104 @@ struct MouseSample {
     var scroll: CGFloat = 0
     var volume: Float? = nil                              // set when the volume just changed
     var busy = false, small = false, typed = false
+    var hour = 12, day: Int?
+    var screens: [CGRect] = []
+    var battery: (level: Int, plugged: Bool)?, output: (id: UInt64, personal: Bool)?
+    var muted = false, quit = false, woke = false
+    var uptime: Double?
+    var hidden = false                                    // faded out while you type
+}
+
+/// Bounded histories: six clicks, five small reversals, a quarter second of travel and 2.5 s of turning.
+private struct Gestures {
+    private var clicks: [Double] = [], lastLeft: (Double, CGPoint)?, hold = 0.0, drag = 0.0
+    private var tiny: [Double] = [], leg = CGPoint.zero
+    private var travel: [(Double, CGPoint)] = [], crossed = false
+    private var anchor: CGPoint?, direction: Double?, turns: [(at: Double, by: Double)] = [], rest = 0.0
+    private var edgeTime = 0.0
+    /// Two turns. The first and last chords each omit half a step, and a hand is never exact.
+    private var circled: Bool { abs(turns.reduce(0) { $0 + $1.by }) + abs(turns.last?.by ?? 0) >= 4 * .pi - 0.5 }
+
+    mutating func read(_ m: MouseSample, from: CGPoint, dt: Double, now: Double, dragging: Bool, shake: Bool) -> Act? {
+        let p = m.p, dx = p.x - from.x, dy = p.y - from.y, distance = hypot(dx, dy)
+        let count = m.leftClicks + m.rightClicks + m.otherClicks
+        var result: Act?
+        if m.leftClicks > 0 {
+            if m.leftClicks > 1 || lastLeft.map({ now - $0.0 <= 0.350001 && hypot(p.x - $0.1.x, p.y - $0.1.y) <= 6 }) == true {
+                result = .pounce
+            }
+            lastLeft = (now, p)
+        }
+        if count > 0 {
+            clicks.removeAll { now - $0 > 1.500001 }
+            clicks.append(contentsOf: repeatElement(now, count: min(6, count)))
+            if clicks.count >= 6 { result = .boxing; clicks = Array(clicks.suffix(6)) }
+        }
+        if !m.left && drag >= 1.5 - 1e-6 { result = .flop }
+        drag = dragging ? drag + dt : 0
+        if !m.left || m.right || m.other || dragging || distance > 0.5 || count > 0 { hold = 0 }
+        else { hold += dt; if hold >= 1 && hold - dt < 1 { result = .knead } }
+
+        if count > 0 || m.left || m.right || m.other || m.scroll != 0 || shake {
+            tiny.removeAll(); leg = .zero; travel.removeAll(); crossed = false
+            anchor = nil; direction = nil; turns.removeAll(); edgeTime = 0
+            return result
+        }
+        if distance > 0.5 {
+            edgeTime = 0; rest = 0
+            if dx * leg.x + dy * leg.y < 0 {
+                tiny.removeAll { now - $0 > 1 }
+                if hypot(leg.x, leg.y) < 10 && distance < 10 { tiny.append(now) } else { tiny.removeAll() }
+                if tiny.count == 5 { result = .buttWiggle; tiny.removeAll() }
+                leg = .zero
+            }
+            leg.x += dx; leg.y += dy
+
+            // Chords of 6 points: per frame, whole-point positions and a shaky hand turn the angle back and forth.
+            let start = anchor ?? from
+            if anchor == nil { anchor = from }
+            if hypot(p.x - start.x, p.y - start.y) >= 6 {
+                let angle = atan2(Double(p.y - start.y), Double(p.x - start.x))
+                if let before = direction {
+                    let delta = atan2(sin(angle - before), cos(angle - before))
+                    turns.removeAll { now - $0.at > 2.500001 }
+                    if abs(delta) > 1.7 { turns.removeAll() } else { turns.append((now, delta)) }
+                }
+                direction = angle; anchor = p
+            }
+
+            if let screen = m.screens.first(where: { $0.contains(p) }), dt <= 0.25 {
+                travel.removeAll { now - $0.0 > 0.250001 }
+                if travel.count >= 64 { travel.removeFirst() }
+                travel.append((now - dt, from))
+                crossed = travel.contains { hypot(p.x - $0.1.x, p.y - $0.1.y) >= screen.width / 2 }
+            }
+        } else {
+            if crossed && !circled { result = .skid }
+            travel.removeAll(keepingCapacity: true); crossed = false
+            rest += dt
+            // A slow moment inside a circle also has frames without movement: only a real stop counts.
+            if rest >= 0.1 {
+                if circled { result = .chaseTail }
+                anchor = nil; direction = nil; turns.removeAll(keepingCapacity: true)
+            }
+            edgeTime += dt
+            if edgeTime >= 0.6 && edgeTime - dt < 0.6 { result = edge(p, m.screens) ?? result }
+        }
+        return result
+    }
+
+    private func edge(_ p: CGPoint, _ screens: [CGRect]) -> Act? {
+        // The pointer's top row is maxY, which contains() leaves out. The neighbour probe stays inside the row.
+        guard let r = screens.first(where: { NSMouseInRect(p, $0, false) }) ?? screens.first(where: { $0.contains(p) }) else { return nil }
+        let x = min(p.x - r.minX, r.maxX - p.x), y = min(p.y - r.minY, r.maxY - p.y)
+        let outsideX = CGPoint(x: p.x < r.midX ? r.minX - 1 : r.maxX, y: min(p.y, r.maxY - 1))
+        let outsideY = CGPoint(x: p.x, y: p.y < r.midY ? r.minY - 1 : r.maxY)
+        let freeX = !screens.contains { $0.contains(outsideX) }, freeY = !screens.contains { $0.contains(outsideY) }
+        if hypot(x, y) <= 8 && freeX && freeY { return .peek }
+        if (x <= 1 && freeX) || (p.y - r.minY <= 1 && freeY) { return .pressGlass }
+        return nil
+    }
 }
 
 /// Decides what the cat does and where it stands. Position is the cat's feet, in screen points.
@@ -20,7 +118,7 @@ final class Follower {
     private(set) var shrink: CGFloat = 1
     private(set) var idle: Double = 0
     private(set) var gap: CGFloat = 0
-    private(set) var cue: Act?            // set for the one frame where a move with a sound begins
+    private(set) var cue: Act?            // set for the one frame when the sound starts
     private var last: CGPoint?
     private var trail: CGPoint?           // dragged behind the pointer like a leash, so the cat faces where it is going
     private var velocity = 0.0
@@ -29,7 +127,64 @@ final class Follower {
     private var reversals: [(at: Double, speed: Double)] = [], dirX: CGFloat = 0, runX: CGFloat = 0, runStart: Double = 0
     private var clock: Double = 0, cooldown: Double = 0, nextStretch = 14.0
     private(set) var calm: Double = 0
+    private var quiet: [Act: Double] = [:]          // when a small sound may come again
     private var playFrom = 12.0, playFor = 15.0     // calm: no mouse and no keyboard
+    private var playCued = false
+
+    private var gestures = Gestures()
+    var morningDay = 0
+    private var nextDream = Double.infinity, nextNod = 0.0
+    var mutedMotions = Set<Act>()
+    var pick: ([Act]) -> Act = { $0.randomElement()! }
+    private var wish: (act: Act, until: Double)?
+    private var lastBreak: Act?, stretched = false
+
+    private func request(_ a: Act, for seconds: Double = 2) {
+        if !mutedMotions.contains(a) { wish = (a, clock + seconds) }
+    }
+
+    private var battery: (level: Int, plugged: Bool)?, output: UInt64?
+    private var warned = false, waveAfter = 0.0
+    private var workStart: Double?, lastUse: Double?
+    private var keyless = 1.0                       // seconds since the last key
+
+    private func macEvents(_ m: MouseSample, active: Bool) {
+        let now = m.uptime ?? clock
+        if let b = m.battery {
+            if b.plugged { warned = false }
+            if let old = battery {
+                if b.plugged && !old.plugged { request(.eatBowl, for: 10) }
+                if !b.plugged && old.level > 20 && b.level <= 20 && !warned {
+                    warned = true; request(.droop, for: 10)
+                }
+            }
+            battery = b
+        }
+        if let route = m.output {
+            if let old = output, route.id != old, route.personal { request(.bobHead, for: 10) }
+            output = route.id
+        }
+        if m.volume == 1 { request(.puffUp, for: 10) }
+        if m.muted { request(.coverEars, for: 10) }
+        if m.quit && now >= waveAfter { request(.wave, for: 10); waveAfter = now + 20 }
+        if m.woke { workStart = nil; request(.bigYawn, for: 10) }
+        if active {
+            if let lastUse, now - lastUse >= 300 { workStart = nil }
+            lastUse = now
+            if workStart == nil { workStart = now }
+            if let start = workStart, now - start >= 3600, wish == nil { request(.breakTap, for: 10) }     // asks again until it is seen
+        }
+    }
+
+    private func sittingBreak(_ hour: Int) -> Act {
+        var pool = Act.alone.filter { $0 != lastBreak && !mutedMotions.contains($0) }
+        if (hour < 5 || hour >= 23), clock >= nextNod, !mutedMotions.contains(.nodOff) { pool.append(.nodOff) }
+        // Keep a stretch in the first two breaks before a nap, as in the original sound schedule.
+        if lastBreak != .stretch { pool.append(.stretch) }
+        let a = pool.isEmpty || (!stretched && lastBreak != nil && lastBreak != .stretch) ? .stretch : pick(pool)
+        lastBreak = a; stretched = stretched || a == .stretch
+        return a
+    }
 
     func step(_ dt: Double, _ m: MouseSample) {
         clock += dt; cooldown -= dt; cue = nil
@@ -37,7 +192,11 @@ final class Follower {
         let dx = m.p.x - from.x, moved = hypot(dx, m.p.y - from.y)
         let wasIdle = idle
         if moved > 0.5 || m.leftClicks + m.rightClicks + m.otherClicks > 0 || m.scroll != 0 { idle = 0 } else { idle += dt }
-        if idle < wasIdle { nextStretch = .random(in: 12...17) }
+        keyless = m.typed ? 0 : keyless + dt
+        if idle < wasIdle { stretched = false; nextStretch = .random(in: 12...17) }
+        let rested = calm > 5
+        /// The small sounds of a cat that is left alone: each once in a while, and never while you type.
+        func murmur(_ a: Act, _ ok: Bool) { if ok, a == .play || anim.act != a, clock > quiet[a] ?? 0 { cue = a; quiet[a] = clock + 45 } }
         if idle == 0 || m.typed { if calm > 0 { playFrom = .random(in: 11...14); playFor = .random(in: 14...20) }; calm = 0 } else { calm += dt }
         shrink += ((m.small ? 0.62 : 1) - shrink) * CGFloat(1 - exp(-12 * dt))
         let k = size * shrink, act = anim.act
@@ -74,6 +233,7 @@ final class Follower {
             wanted = cos(wanted) <= 0 ? -2.35 : -0.8
         }
         let locked = (act == .fall || act == .purr) && !anim.finished
+        if act == .turnOver, moved <= 0.5 { wanted = anim.heading }
         if !locked {
             var turn = wrapAngle(wanted - anim.heading)
             // Turn around through the front, so the face stays in view.
@@ -102,7 +262,24 @@ final class Follower {
         if m.leftClicks > 0 { downAt = m.p }
         if !m.left { downAt = nil; dragging = false } else if let d = downAt, hypot(m.p.x - d.x, m.p.y - d.y) > 6 { dragging = true }
         scrollIdle = m.scroll != 0 ? 0 : scrollIdle + dt
-        let moving = unit > 26 || err > 9 * k
+        // Turning in sleep shifts the paw anchor. Only the pointer can wake this pose.
+        let moving = (unit > 26 || err > 9 * k) && !(act == .turnOver && moved <= 0.5)
+        let activity = idle == 0 || m.typed || m.volume != nil
+        if activity, (5..<11).contains(m.hour), let day = m.day, morningDay != day, wish == nil {
+            request(.morningStretch, for: 10)
+        }
+        macEvents(m, active: activity || dragging)
+        if let a = gestures.read(m, from: from, dt: dt, now: clock, dragging: dragging, shake: shake != nil) { request(a) }
+        if wish?.act == .knead && (!m.left || dragging || moved > 0.5) { wish = nil }
+        let napDue = idle > (toy == .none ? 40 : 80) && allowSleep
+        if act == .sleep, napDue, calm > 5, !anim.held, !m.busy, m.volume == nil, wish == nil, clock >= nextDream {
+            let pool = [Act.dream, .turnOver].filter { !mutedMotions.contains($0) }
+            if !pool.isEmpty { request(pick(pool)) }
+            nextDream = clock + .random(in: 20...37)
+        }
+        let interrupted = moved > 0.5 || m.scroll != 0 || m.busy || (m.typed && !act.dreaming)     // typing does not wake a dreaming cat
+        if let w = wish, clock >= w.until || mutedMotions.contains(w.act) || (w.act.dreaming && !napDue) { wish = nil }
+        let kneading = wish?.act == .knead && m.left
         if let s = shake {
             if s == .fall { anim.heading = cos(anim.heading) <= 0 ? -2.75 : -0.4; wanted = anim.heading }
             anim.play(s, restart: true); cue = s
@@ -110,32 +287,62 @@ final class Follower {
         else if m.leftClicks > 0 { anim.play(.leftPaw, restart: true); cue = .leftPaw }
         else if m.rightClicks > 0 { anim.play(.rightPaw, restart: true); cue = .rightPaw }
         else if m.otherClicks > 0 { anim.play(.bothPaws, restart: true); cue = .bothPaws }
-        else if dragging { anim.play(.drag) }
+        else if dragging { murmur(.drag, true); anim.play(.drag) }
         else if let v = m.volume {
             anim.loudness = v
             let again = act == .meow
             anim.play(.meow, restart: true); cue = .meow
             if again { anim.step(0.13) }          // already talking: skip the pop-in
         }
-        else if act.duration != nil, !anim.finished, !(moving && (act == .stretch || act == .wake) && dist > 70 * k) { }
+        else if !act.extra, !(act == .leftPaw && kneading), act.duration != nil, !anim.finished, !(moving && (act == .stretch || act == .wake) && dist > 70 * k) { }
         else if scrollIdle < 0.32, abs(m.scroll) > 0 || act == .roll { if act != .roll { cue = .roll }; anim.play(.roll) }
-        else if moving {
-            if act == .sleep, anim.t > 3, dist < 90 * k { anim.play(.wake) }
+        else if moving || (act.extra && moved > 0.5) {
+            if anim.asleep, anim.sleepTime > 3, dist < 90 * k { murmur(.wake, rested); anim.play(.wake) }
             else { anim.play(unit > (act == .run ? 190 : 260) ? .run : .walk) }
         }
-        else if m.busy { anim.play(.loading) }
-        else if act == .sleep, idle < 0.1 { anim.play(.wake) }
-        else if idle > (toy == .none ? 40 : 80), allowSleep { anim.play(.sleep) }
-        else if toy != .none, calm > playFrom {
-            anim.toys = toy
-            if calm < playFrom + playFor { anim.play(.play) } else { playFrom = calm + .random(in: 8...14); playFor = .random(in: 14...20); anim.play(.sit) }
+        else if m.busy { murmur(.loading, true); anim.play(.loading) }
+        else if anim.asleep, idle < 0.1 { murmur(.wake, rested); anim.play(.wake) }
+        else if act.extra, !interrupted, !mutedMotions.contains(act), act == .knead ? m.left : !anim.finished {
+            if act == .knead && anim.finished { anim.play(.knead, restart: true) }
         }
-        else if idle > 6 { if idle > nextStretch { nextStretch = idle + .random(in: 14...24); anim.play(.stretch, restart: true) } else { anim.play(.sit) } }
-        else { anim.play(.idle) }
+        else if !napDue, toy != .none, calm > playFrom {
+            anim.toys = toy
+            if calm < playFrom + playFor { if act != .play { playCued = false }; anim.play(.play) } else { playFrom = calm + .random(in: 8...14); playFor = .random(in: 14...20); anim.play(.sit) }
+        }
+        else {
+            var base: Act = napDue ? .sleep : (idle > 6 ? .sit : .idle)
+            if base == .sit, idle > nextStretch, wish == nil {
+                nextStretch = idle + .random(in: 14...24)
+                let a = rested && calm > 5 && !anim.held ? sittingBreak(m.hour) : .stretch
+                if a == .stretch { murmur(.stretch, rested); base = .stretch }
+                else if !m.hidden { request(a) }       // unseen, it would only stand in the way of a wish that matters
+            }
+            // Only here, after the original reactions, can a wish start. Not between two keys: the next one would end it.
+            // Nor while the cat is hidden: a motion nobody saw would count as done.
+            if let w = wish, !interrupted, !m.hidden, keyless >= 0.6, !anim.held || kneading {
+                if w.act == .nodOff { nextNod = clock + 1200 }
+                // Counted as done only now, so a wish nobody saw comes back.
+                if w.act == .morningStretch, let day = m.day { morningDay = day }
+                if w.act == .breakTap { workStart = lastUse }
+                anim.play(w.act, restart: true); wish = nil
+            } else {
+                if base == .sleep, act.dreaming { nextDream = clock + .random(in: 20...37) }
+                if base == .sleep, !anim.asleep {
+                    murmur(.sleep, rested)
+                    nextDream = clock + .random(in: 22...37)
+                }
+                anim.play(base)
+            }
+        }
 
         anim.gait = anim.act == .run ? Float(min(3.4, max(2, unit / 120))) : Float(min(2.6, max(1.1, unit / 55)))
         if m.scroll != 0 { anim.rollSpeed = max(4, min(16, Float(abs(m.scroll)) * 1.1 + 4)) * (m.scroll > 0 ? -1 : 1) }
         anim.step(Float(dt))
+        // Consume the moment even during cooldown, so the sound never comes late.
+        if anim.act == .play, !playCued, anim.t >= anim.toy.soundAt { playCued = true; murmur(.play, rested) }
     }
-    func jump(to p: CGPoint) { pos = p; last = p }
+    func jump(to p: CGPoint, pointer: CGPoint? = nil) {
+        pos = p; last = pointer ?? p
+        gestures = Gestures(); wish = nil; battery = nil; output = nil; workStart = nil
+    }
 }

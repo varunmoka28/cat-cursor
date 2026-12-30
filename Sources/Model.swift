@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Combine
 import ServiceManagement
 
@@ -15,8 +16,14 @@ final class Model: ObservableObject {
     @Published var showDot: Bool { didSet { d.set(showDot, forKey: "showDot") } }
     @Published var hideTyping: Bool { didSet { d.set(hideTyping, forKey: "hideTyping") } }
     @Published var naps: Bool { didSet { d.set(naps, forKey: "naps") } }
-    @Published var sounds: Bool { didSet { d.set(sounds, forKey: "sounds") } }
+    @Published var sounds: Bool { didSet { d.set(sounds, forKey: "sounds"); if !sounds { Sounds.shared.hush() } } }
     @Published var soundVolume: Double { didSet { d.set(soundVolume, forKey: "soundVolume") } }
+    @Published var muted: Set<Act> { didSet { d.set(muted.map(\.rawValue), forKey: "mutedSounds"); if muted.count > oldValue.count { Sounds.shared.hush() } } }      // sounds switched off one by one
+    var morningDay: Int {
+        get { d.integer(forKey: "morningDay") }
+        set { d.set(newValue, forKey: "morningDay") }
+    }
+    @Published var mutedMotions: Set<Act> { didSet { d.set(mutedMotions.map(\.rawValue), forKey: "mutedMotions") } }
     @Published var language: String { didSet { d.set(language, forKey: "language"); Lang.use(language); onLanguage?() } }     // "" follows the computer
     @Published var look: Look { didSet { d.set(look.rawValue, forKey: "look"); Look.now = look; onLook?() } }
     @Published var toy: Plaything { didSet { d.set(toy.rawValue, forKey: "toy") } }      // what it plays with when left alone
@@ -29,7 +36,8 @@ final class Model: ObservableObject {
         selected = d.string(forKey: "selected") ?? "midnight"; enabled = d.bool(forKey: "enabled")
         size = d.double(forKey: "size"); opacity = d.double(forKey: "opacity")
         hidePointer = d.bool(forKey: "hidePointer"); showDot = d.bool(forKey: "showDot"); hideTyping = d.bool(forKey: "hideTyping"); naps = d.bool(forKey: "naps")
-        sounds = d.bool(forKey: "sounds"); soundVolume = d.double(forKey: "soundVolume")
+        mutedMotions = Set((d.stringArray(forKey: "mutedMotions") ?? []).compactMap(Act.init(rawValue:)))
+        sounds = d.bool(forKey: "sounds"); soundVolume = d.double(forKey: "soundVolume"); muted = Set((d.stringArray(forKey: "mutedSounds") ?? []).compactMap(Act.init(rawValue:)))
         look = Look(rawValue: d.string(forKey: "look") ?? "") ?? .yarn; toy = Plaything(rawValue: d.string(forKey: "toy") ?? "") ?? .yarn
         language = d.string(forKey: "language") ?? ""; Lang.use(language); Look.now = look
         if let x = try? Data(contentsOf: file) {
@@ -88,7 +96,26 @@ final class Model: ObservableObject {
             do { if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch { loginError = error.localizedDescription }
         }
     }
-    func sound(_ a: Act) { if sounds { Sounds.shared.play(a, current.animal, volume: soundVolume) } }
+    /// Both paws tap with the left paw's sound, so they share its switch.
+    func audible(_ a: Act) -> Bool { sounds && !muted.contains(a == .bothPaws ? .leftPaw : a) }
+    @discardableResult func sound(_ a: Act, toy: Plaything = .yarn) -> Bool { audible(a) && play(a, toy: toy) }
+    @discardableResult func play(_ a: Act, toy: Plaything = .yarn) -> Bool { Sounds.shared.play(a, current.animal, current.voice, toy: toy, volume: soundVolume) }
+    /// What lets you hear the volume you set: the voice, or the first sound that is not switched off.
+    var sample: Act? { ([.meow] + Sounds.list.map(\.act)).first { audible($0) && Sounds.name($0, current.animal) != nil } }
+    func hear() { if let a = sample { play(a, toy: toy.pick) } }
+
+    func chooseMeow() {
+        let p = NSOpenPanel(); p.allowedContentTypes = [.wav, .aiff, .mp3, .mpeg4Audio]; p.message = L("audio.pick")
+        guard p.runModal() == .OK, let u = p.url else { return }
+        do { try useMeow(u) } catch { NSAlert(error: error).runModal() }
+    }
+    /// Keeps its own copy, so the recording itself can move or go.
+    func useMeow(_ u: URL) throws {
+        _ = try AVAudioPlayer(contentsOf: u)       // stops here if it is not a sound
+        let name = UUID().uuidString + "." + u.pathExtension
+        try FileManager.default.copyItem(at: u, to: Store.folder.appendingPathComponent(name)); edit { $0.recording = name }; choose(name)
+    }
+    func choose(_ meow: String?) { edit { $0.voice = meow }; Sounds.shared.hush(); play(.meow) }
     private func changed() { onStyle?() }
     private func scheduleSave() {
         saving?.cancel(); let w = DispatchWorkItem { [weak self] in self?.save() }; saving = w

@@ -13,6 +13,400 @@ enum SelfTest {
         func at(_ x: CGFloat, _ y: CGFloat) -> MouseSample { var m = MouseSample(); m.p = CGPoint(x: x, y: y); return m }
         func fresh() -> Follower { let f = Follower(); f.size = 0.72; f.jump(to: CGPoint(x: 500, y: 500)); _ = run(1.5, f) { _, _ in at(500, 500) }; return f }
 
+        let alone = ["lickPaw", "washFace", "scratchEar", "lookAround", "catchFly", "bellyUp", "sneeze"]
+        let sitter = fresh(); sitter.allowSleep = false
+        var order = alone
+        sitter.pick = { pool in pool.first { $0.rawValue == order.first }.map { a in order.removeFirst(); return a } ?? pool[0] }
+        let acts = run(600, sitter) { _, _ in at(500, 500) }
+        for name in alone { check("sitting break: \(name)", acts.contains { $0.rawValue == name }) }
+        let still = at(500, 500)
+        func sample(_ a: Act, _ start: Act) -> (safe: Bool, jump: Float) {
+            let b = Animator(); b.play(start); b.seek(5); b.play(a)
+            let frames = Int((60 * (a.duration ?? 3)).rounded(.up))
+            var peak: Float = 0
+            for i in 0..<(frames + 60) {
+                if i == frames { b.play(start) }
+                let old = b.pose; b.step(1 / 60); let p = b.pose
+                guard withUnsafeBytes(of: p, { $0.bindMemory(to: Float.self).allSatisfy(\.isFinite) }) else { return (false, .infinity) }
+                for joint in [\Pose.head, \.hip, \.chest, \.fl, \.fr, \.hl, \.hr, \.tailBase] {
+                    guard simd_length(p[keyPath: joint]) < 95 else { return (false, .infinity) }
+                    peak = max(peak, simd_distance(p[keyPath: joint], old[keyPath: joint]))
+                }
+            }
+            return (true, peak)
+        }
+        let limit = Act.allCases.prefix(17).map { sample($0, .idle).jump }.max()!
+        let motions = Act.groups.flatMap(\.acts)
+        check("one group per new motion", Set(motions) == Set(Act.allCases.dropFirst(17)) && Set(motions).count == motions.count)
+        for a in motions {
+            let stage = Stage(); stage.play(a)
+            check("\(a) preview", stage.anim.act == a && stage.act == a)
+            let result = sample(a, a.rest)
+            check("\(a) springs", result.safe && result.jump <= limit, "\(result.jump) <= \(limit)")
+            for (input, response) in [(MouseSample(p: still.p, leftClicks: 1), Act.leftPaw), (at(600, 500), .run),
+                                      (MouseSample(p: still.p, scroll: 3), .roll), (MouseSample(p: still.p, volume: 0.4), .meow),
+                                      (MouseSample(p: still.p, busy: true), .loading)] {
+                let f = fresh(); f.anim.play(a); f.anim.step(0.05)
+                f.step(1 / 60, input)
+                check("\(response) interrupts \(a)", f.anim.act == response, f.anim.act.rawValue)
+            }
+        }
+        if ProcessInfo.processInfo.environment["CATCURSOR_DIR"] != nil {
+            let model = Model(), before = model.mutedMotions
+            model.mutedMotions = Set(motions)
+            check("motion switches survive a restart", Model().mutedMotions == Set(motions))
+            model.mutedMotions = before
+        }
+        let texts = ["motions.title"] + Act.groups.map(\.title) + motions.map { "motion.\($0.rawValue)" }
+        // "What it reacts to" and the Motions popover both walk Act.groups and write out Act.label.
+        check("every extra act is written out from the one list", Set(motions) == Set(Act.allCases.filter(\.extra)) && motions.allSatisfy { $0.label == L("motion.\($0.rawValue)") })
+        for lang in Lang.all where lang.file == nil {
+            check("\(lang.id) motion labels", texts.allSatisfy { lang.texts[$0]?.isEmpty == false })
+            check("\(lang.id) motions name their trigger", motions.allSatisfy { lang.texts["motion.\($0.rawValue)"]?.contains { ":：".contains($0) } == true })
+        }
+        for a in Act.alone {
+            let f = fresh(); f.allowSleep = false; f.mutedMotions = [a]
+            check("muted \(a)", !run(300, f) { _, _ in still }.contains(a))
+        }
+        let typing = fresh()
+        let typed = run(130, typing) { _, i in MouseSample(p: still.p, typed: i % 60 == 0) }
+        check("no sitting or sleeping extras during typing", typed.isDisjoint(with: motions))
+        let playing = fresh(); playing.toy = .yarn; playing.allowSleep = false
+        check("sitting breaks between toys", !run(120, playing) { _, _ in still }.isDisjoint(with: Act.alone))
+        let nap = fresh()
+        var sleepStarts: [Double] = [], closed = true, continuous = true
+        var prev: Act = .idle, elapsed: Float = 0
+        for i in 0..<9000 {
+            nap.step(1 / 60, still)
+            let a = nap.anim
+            if a.act == .sleep || ["dream", "turnOver"].contains(a.act.rawValue) {
+                if prev != a.act { sleepStarts.append(Double(i) / 60) }
+                if elapsed > 1 { closed = closed && a.eyes == .closed && Effects.active(a) }
+                elapsed += 1 / 60
+            } else if elapsed > 1 { continuous = false }
+            prev = a.act
+        }
+        check("sleep alternates with dreams", sleepStarts.count >= 5 && continuous && closed, "\(sleepStarts)")
+        for act in [Act.dream, .turnOver] {
+            for muted in [false, true] {
+                let f = fresh(); f.pick = { $0.contains(act) ? act : $0[0] }
+                if muted { f.mutedMotions = [act] }
+                var seen = false, stable = true, last: Float = 0
+                for _ in 0..<9000 {
+                    f.step(1 / 60, still)
+                    if f.anim.act == act { seen = true }
+                    if f.anim.asleep {
+                        if last > 1 { stable = stable && f.anim.eyes == .closed && abs(f.anim.sleepTime - last - 1 / 60) < 0.001 }
+                        last = f.anim.sleepTime
+                    }
+                }
+                check("\(act) keeps sleeping, muted \(muted)", stable && seen != muted)
+            }
+        }
+        check("sleep cadence", zip(sleepStarts, sleepStarts.dropFirst()).enumerated().allSatisfy { i, pair in
+            let diff = pair.1 - pair.0
+            return i.isMultiple(of: 2) ? (20...40.1).contains(diff) : (1.59...2.05).contains(diff)
+        })
+        let morning = fresh()
+        func greet(_ f: Follower, _ hour: Int, _ day: Int, _ active: Bool = true) -> Bool {
+            run(5, f) { _, i in MouseSample(p: still.p, leftClicks: active && i == 0 ? 1 : 0, hour: hour, day: day) }.contains(.morningStretch)
+        }
+        check("no greeting before five, at eleven or without activity", !greet(morning, 4, 1) && !greet(morning, 11, 1) && !greet(morning, 6, 1, false))
+        check("first activity each morning", greet(morning, 5, 1) && !greet(morning, 10, 1) && greet(morning, 10, 2))
+        morning.mutedMotions = [.morningStretch]
+        check("muted morning", (3...20).allSatisfy { !greet(morning, 7, $0) })
+        if ProcessInfo.processInfo.environment["CATCURSOR_DIR"] != nil {
+            let m = Model(), old = m.morningDay
+            m.morningDay = 42; let f = fresh(); f.morningDay = Model().morningDay
+            check("morning survives restart", !greet(f, 8, 42)); m.morningDay = old
+        }
+        for hour in [5, 23, 3] {
+            let f = fresh(); f.allowSleep = false
+            f.pick = { $0.contains(.nodOff) ? .nodOff : $0[0] }
+            var starts: [Int] = []
+            for i in 0..<26000 {
+                let old = f.anim.act
+                f.step(0.05, MouseSample(p: still.p, hour: hour))
+                if old != .nodOff && f.anim.act == .nodOff { starts.append(i) }
+            }
+            check("nod off at \(hour)", hour == 5 ? starts.isEmpty : starts.count == 2 && starts[1] - starts[0] >= 24000)
+            let off = fresh(); off.mutedMotions = [.nodOff]; off.pick = f.pick
+            check("muted nod at \(hour)", !run(90, off) { _, _ in MouseSample(p: still.p, hour: hour) }.contains(.nodOff))
+        }
+        func clicks(_ n: Int, _ step: Int = 10, _ dx: CGFloat = 0) -> [Act] {
+            var out: [Act] = []; let f = fresh()
+            for i in 0..<(n * step + 100) {
+                f.step(1 / 60, MouseSample(p: CGPoint(x: 500 + (i >= step ? dx : 0), y: 500), leftClicks: i < n * step && i % step == 0 ? 1 : 0))
+                if let a = f.cue { out.append(a) }
+                if f.anim.act.extra && out.last != f.anim.act { out.append(f.anim.act) }
+            }
+            return out
+        }
+        check("two taps then pounce", clicks(2).map(\.rawValue) == ["leftPaw", "leftPaw", "pounce"])
+        check("one tap, late tap and distant tap", clicks(1) == [.leftPaw] && clicks(2, 22) == [.leftPaw, .leftPaw] && clicks(2, 12, 7) == [.leftPaw, .leftPaw])
+        check("six clicks replace pounce with boxing", clicks(6) == Array(repeating: .leftPaw, count: 6) + [.boxing] && !clicks(5).contains(.boxing))
+        let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        func gesture(_ act: Act, _ near: Bool, _ off: Bool = false) -> Set<Act> {
+            let f = fresh()
+            if off { f.mutedMotions = [act] }
+            return run(off ? 30 : 6, f) { _, i in
+                var m = MouseSample(p: still.p, screens: [screen])
+                switch act {
+                case .pounce, .boxing:
+                    m.leftClicks = i % 10 == 0 && i < (act == .pounce ? 20 : 60) ? 1 : 0
+                case .knead, .flop:
+                    m.left = i < (near ? 30 : 105); m.leftClicks = i == 0 ? 1 : 0
+                    if act == .flop { m.p.x += CGFloat(min(i, 30) * 2) }
+                case .chaseTail:
+                    let n = near ? 192 : 120, angle = 4 * CGFloat.pi * CGFloat(min(i, n)) / CGFloat(n)
+                    m.p = CGPoint(x: 450 + 50 * cos(angle), y: 500 + 50 * sin(angle))
+                case .skid: m.p.x = 150 + CGFloat(min(i, 13)) * (near ? 38 : 40)
+                case .buttWiggle: m.p.x += min(i / 4, near ? 5 : 6).isMultiple(of: 2) ? 0 : 7
+                case .pressGlass: m.p = CGPoint(x: 0, y: 400); if near { m.screens.append(screen.offsetBy(dx: -1000, dy: 0)) }
+                case .peek: m.p = CGPoint(x: near ? 9 : 4, y: 4)
+                default: break
+                }
+                return m
+            }
+        }
+        for a in Act.mouse {
+            let seen = gesture(a, false)
+            check("\(a) gesture", seen.contains(a), "\(seen)")
+            if a != .boxing && a != .pounce { check("\(a) near miss", !gesture(a, true).contains(a)) }
+            check("\(a) muted", !gesture(a, false, true).contains(a))
+        }
+        let held = fresh()
+        let pressing = MouseSample(p: still.p, left: true)
+        held.step(1 / 60, MouseSample(p: still.p, left: true, leftClicks: 1))
+        _ = run(6, held) { _, _ in pressing }
+        check("kneads past one cycle", held.anim.act == .knead)
+        held.step(1 / 60, still); check("release ends kneading", held.anim.act != .knead)
+        for point in [CGPoint(x: 999, y: 380), CGPoint(x: 400, y: 0)] {
+            let f = fresh()
+            let edge = MouseSample(p: point, screens: [screen])
+            check("glass waits for a pause", !run(0.55, f) { _, _ in edge }.contains(.pressGlass))
+            check("outside edge \(point)", run(1, f) { _, _ in edge }.contains(.pressGlass))
+        }
+        let top = fresh()
+        check("menu bar is not glass", !run(4, top) { _, _ in MouseSample(p: CGPoint(x: 500, y: 799), screens: [screen]) }.contains(.pressGlass))
+        for a in motions {
+            let f = fresh()
+            f.step(1 / 60, MouseSample(p: still.p, left: true, leftClicks: 1)); f.anim.play(a)
+            f.step(1 / 60, MouseSample(p: CGPoint(x: 510, y: 500), left: true))
+            check("drag interrupts \(a)", f.anim.act == .drag)
+        }
+        let stale = fresh()
+        stale.step(1 / 60, MouseSample(p: still.p, leftClicks: 2))
+        check("mouse wishes expire", !run(4, stale) { t, _ in MouseSample(p: still.p, busy: t < 2.2) }.contains(.pounce))
+        let full = fresh()
+        var volumeOrder: [String] = []
+        for i in 0..<200 {
+            let old = full.anim.act
+            full.step(1 / 60, MouseSample(p: still.p, volume: i == 0 ? 1 : nil))
+            if full.anim.act != old { volumeOrder.append(full.anim.act.rawValue) }
+        }
+        check("full volume meows before puffing", volumeOrder.prefix(2) == ["meow", "puffUp"], "\(volumeOrder)")
+        func mac(_ a: Act, _ near: Bool, _ off: Bool = false) -> Set<Act> {
+            let f = fresh()
+            if off { f.mutedMotions = [a] }
+            var trace = Set<Act>()
+            for i in 0..<(off ? 1200 : 360) {
+                var m = still
+                switch a {
+                case .coverEars: if i == 1 { m.muted = !near; m.volume = near ? 0.1 : 0 }
+                case .puffUp: if i == 1 { m.volume = near ? 0.99 : 1 }
+                case .droop: m.battery = (i == 0 ? 21 : 20, near)
+                case .eatBowl: m.battery = (72, i > 0 && !near)
+                case .bobHead: m.output = (i == 0 ? 1 : 2, !near)
+                case .wave: m.quit = !near && i == 1
+                case .bigYawn: m.woke = !near && i == 1
+                case .breakTap:
+                    m.uptime = Double(min(i, 60)) * 60
+                    m.typed = i <= 60 && (!near || !(20...24).contains(i))
+                default: break
+                }
+                f.step(1 / 60, m); trace.insert(f.anim.act)
+            }
+            return trace
+        }
+        for a in Act.mac {
+            check("\(a) event", mac(a, false).contains(a))
+            check("\(a) near miss", !mac(a, true).contains(a))
+            check("\(a) muted", !mac(a, false, true).contains(a))
+        }
+        let boot = fresh()
+        let launch = run(18, boot) { _, _ in MouseSample(p: still.p, battery: (12, false), output: (12, true)) }
+        check("no Mac events at launch", launch.isDisjoint(with: Act.mac))
+        let mutedBoot = fresh()
+        let alreadyPlugged = run(12, mutedBoot) { _, _ in MouseSample(p: still.p, battery: (100, true), output: (12, true)) }
+        check("initial charger and headphones stay quiet", alreadyPlugged.isDisjoint(with: Act.mac))
+        let power = fresh()
+        func battery(_ v: Int, _ ac: Bool) -> Set<Act> { run(4, power) { _, _ in MouseSample(p: still.p, battery: (v, ac)) } }
+        check("one droop per discharge", !battery(25, false).contains(.droop) && battery(20, false).contains(.droop)
+              && !battery(21, false).contains(.droop) && !battery(19, false).contains(.droop)
+              && battery(25, true).contains(.eatBowl) && battery(19, false).contains(.droop))
+        let quit = fresh()
+        func wave(_ seconds: Double) -> Bool { run(seconds, quit) { _, i in MouseSample(p: still.p, quit: i == 0) }.contains(.wave) }
+        check("wave waits 20 seconds", wave(18) && !wave(2.1) && wave(2))
+        let late = fresh()
+        check("Mac wish expires after ten seconds", !run(14, late) { t, i in MouseSample(p: still.p, busy: t < 10.1, woke: i == 0) }.contains(.bigYawn))
+        for reaction in [Act.leftPaw, .rightPaw, .bothPaws, .drag, .roll, .meow, .loading, .purr, .fall, .run, .sit] {
+            let f = fresh()
+            if reaction == .sit { f.toy = .yarn }
+            if reaction == .drag { f.step(1 / 60, MouseSample(p: still.p, left: true, leftClicks: 1)) }
+            let trace = run(reaction == .sit ? 36 : 5, f) { t, i in
+                var m = MouseSample(p: still.p, woke: i == 0)
+                switch reaction {
+                case .leftPaw: m.leftClicks = i == 0 ? 1 : 0
+                case .rightPaw: m.rightClicks = i == 0 ? 1 : 0
+                case .bothPaws: m.otherClicks = i == 0 ? 1 : 0
+                case .drag: m.left = t < 0.6; m.p.x += 20
+                case .roll: m.scroll = t < 0.2 ? 3 : 0
+                case .meow: m.volume = i == 0 ? 0.4 : nil
+                case .loading: m.busy = t < 0.5
+                case .purr, .fall:
+                    let hard = reaction == .fall
+                    m.p.x += (hard ? 150 : 35) * sin(min(t, 1.0) * 2 * .pi * (hard ? 4 : 3))
+                    m.busy = t < 0.1
+                case .run: m.p.x += 150
+                case .sit: m.woke = i == 720
+                default: break
+                }
+                return m
+            }
+            check("existing \(reaction) wins with pending wish", trace.contains(reaction) && (reaction == .sit ? trace.contains(.play) : trace.contains(.bigYawn)), "\(trace)")
+        }
+        let circling = fresh()
+        _ = run(5, circling) { _, _ in still }
+        let circle = run(5, circling) { _, i in
+            let angle = -4 * CGFloat.pi * CGFloat(min(i, 120)) / 120
+            return at(450 + 50 * cos(angle), 500 + 50 * sin(angle))
+        }
+        check("clockwise circles after a pause", circle.contains(.chaseTail) && !circle.contains(.purr))
+        /// A hand's circles: whole points, half a point of jitter, uneven speed.
+        func hand(_ turns: Double, _ dir: Double, _ secs: Double, _ r: Double = 50, rough: Bool = true) -> Set<Act> {
+            let f = fresh(); _ = run(5, f) { _, _ in still }
+            var end = CGPoint.zero
+            return run(secs + 3, f) { t, i in
+                let u = min(1, t / secs), a = dir * 2 * .pi * turns * (u + (rough ? 0.12 * sin(u * 2 * .pi * turns) / turns : 0))
+                let j = rough ? (0.5 * sin(Double(i) * 12.9898), 0.5 * sin(Double(i) * 78.233)) : (0, 0)
+                if u < 1 || i == 0 { end = CGPoint(x: (500 - r + r * cos(a) + j.0).rounded(), y: (500 + r * sin(a) + j.1).rounded()) }
+                return at(end.x, end.y)
+            }
+        }
+        for turns in 2...6 { for dir in [1.0, -1] { for r in [30.0, 50, 120] { for rough in [false, true] {
+            let s = hand(Double(turns), dir, Double(turns) * 1.05, r, rough: rough)
+            check("\(turns) turns, direction \(Int(dir)), radius \(Int(r)), rough \(rough)", s.contains(.chaseTail) && !s.contains(.purr) && !s.contains(.fall), "\(s)")
+        } } } }
+        check("one turn and slow circles do not chase", [1.0, -1].allSatisfy { !hand(1.4, $0, 1.5).contains(.chaseTail) && !hand(4, $0, 6.4).contains(.chaseTail) })
+        for (n, w, h, hz) in [("zigzag", 60.0, 50.0, 2.0), ("gentle shake", 35, 0, 3), ("hard shake", 150, 0, 4)] {
+            let f = fresh()
+            let s = run(8, f) { t, i in
+                let t = min(t, 5), x = 500 + w * sin(t * 2 * .pi * hz) + 0.5 * sin(Double(i) * 12.9898), y = 500 + h * t + 0.5 * sin(Double(i) * 78.233)
+                return t < 5 ? at(x.rounded(), y.rounded()) : at(500, (500 + h * 5).rounded())
+            }
+            check("\(n) is no circle", !s.contains(.chaseTail), "\(s)")
+        }
+        let eight = fresh()
+        check("a figure eight is no circle", !run(7, eight) { t, _ in let a = min(t, 4) * 2 * .pi; return at((500 + 60 * sin(a)).rounded(), (500 + 40 * sin(2 * a)).rounded()) }.contains(.chaseTail))
+        for t in [0.3, 0.64, 1.0] {
+            let f = fresh(); f.anim.play(.chaseTail); while Double(f.anim.t) < t { f.anim.step(1 / 60) }
+            let old = f.anim.heading + f.anim.spin
+            f.step(1 / 60, at(510, 500))
+            check("leaving the chase at \(t) keeps the direction", f.anim.act != .chaseTail && abs(wrapAngle(f.anim.heading + f.anim.spin - old)) < 0.6, "\(wrapAngle(f.anim.heading + f.anim.spin - old))")
+        }
+        let wide = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        func corner(_ x: CGFloat, _ y: CGFloat, _ more: [CGRect] = []) -> Bool { run(4, fresh()) { _, _ in MouseSample(p: CGPoint(x: x, y: y), screens: [wide] + more) }.contains(.peek) }
+        check("peeks in all four corners", corner(0, 800) && corner(999, 800) && corner(0, 1) && corner(999, 1))
+        check("a corner shared with another screen is no corner", !corner(999, 800, [wide.offsetBy(dx: 1000, dy: 0)]) && !corner(0, 800, [wide.offsetBy(dx: 0, dy: 800)]))
+        /// Keys every 0.3 s, then a rest.
+        func keys(_ f: Follower, _ secs: Double, then pause: Double, _ first: MouseSample) -> (typing: Set<Act>, after: Set<Act>) {
+            var s = first; s.quit = false; s.woke = false
+            let a = run(secs, f) { _, i in var m = i == 0 ? first : s; m.typed = i % 18 == 0; return m }
+            return (a, run(pause, f) { _, _ in s })
+        }
+        do {
+            var m = still; m.quit = true
+            let k = keys(fresh(), 3, then: 2, m); check("a wish waits for a pause in typing", k.typing.isDisjoint(with: motions) && k.after.contains(.wave), "\(k)")
+            m = still; m.hour = 8; m.day = 7
+            var f = fresh(), g = keys(f, 25, then: 0.3, m)
+            check("no stretch and no date while typing", !g.typing.contains(.morningStretch) && !g.after.contains(.morningStretch) && f.morningDay == 0)
+            g = keys(f, 1, then: 5, m); check("the morning stretch comes after the typing", g.after.contains(.morningStretch) && f.morningDay == 7)
+            check("and only once", !keys(f, 1, then: 5, m).after.contains(.morningStretch))
+            f = fresh(); let shown = f.anim
+            f.step(1 / 60, MouseSample(p: still.p, typed: true, uptime: 0))
+            for i in 1...20 { f.step(1 / 60, MouseSample(p: still.p, typed: true, uptime: Double(i) * 200)) }
+            var seen = false
+            for i in 0..<900 { f.step(1 / 60, MouseSample(p: still.p, typed: i % 18 == 0, uptime: 4000 + Double(i) / 60)); seen = seen || shown.act == .breakTap }
+            check("no break tap between keys", !seen)
+            check("an unseen break tap comes back", run(3, f) { t, _ in MouseSample(p: still.p, uptime: 4015 + t) }.contains(.breakTap))
+            // Hidden while typing: a motion nobody can see must not start, nor count as done.
+            for a in [Act.morningStretch, .breakTap] {
+                let f = fresh(), start = a == .breakTap ? 4000.0 : 0
+                func now(_ t: Double, _ hidden: Bool, typed: Bool = false, x: CGFloat = 500) -> MouseSample { MouseSample(p: CGPoint(x: x, y: 500), typed: typed, hour: a == .morningStretch ? 8 : 12, day: 7, uptime: start + t, hidden: hidden) }
+                if a == .breakTap { for i in 0...20 { f.step(1 / 60, MouseSample(p: still.p, typed: true, uptime: Double(i) * 200, hidden: true)) } }
+                let away = run(14, f) { t, i in now(t, true, typed: i == 0) }
+                check("\(a) waits while the cat is hidden", away.isDisjoint(with: motions) && f.morningDay == 0, "\(away)")
+                check("\(a) plays when the cat is back", run(4, f) { t, _ in now(14 + t, false, x: 503) }.contains(a) && f.morningDay == (a == .morningStretch ? 7 : 0))
+            }
+            for hidden in [false, true] {
+                var m = still; m.hidden = hidden; let g = fresh()
+                check("only extras wait, hidden \(hidden)", run(4, g) { _, i in var n = m; n.woke = i == 0; return n }.contains(.bigYawn) != hidden
+                      && run(0.1, g) { _, i in var n = m; n.leftClicks = i == 0 ? 1 : 0; return n }.contains(.leftPaw) && run(0.5, g) { _, _ in var n = m; n.scroll = 3; return n }.contains(.roll) && run(60, g) { _, _ in m }.contains(.sleep))
+            }
+        }
+        for at in [0.1, 0.5, 0.9, 1.3, 1.9] {
+            let f = fresh(); f.pick = { $0.contains(.turnOver) ? .turnOver : $0[0] }
+            for _ in 0..<6000 where f.anim.act != .turnOver || Double(f.anim.t) < at { f.step(1 / 60, still) }
+            let began = f.anim.act == .turnOver
+            f.step(1 / 60, MouseSample(p: still.p, typed: true)); let kept = f.anim.act == .turnOver
+            let after = run(4, f) { _, i in MouseSample(p: still.p, typed: i % 9 == 0) }
+            check("a key at \(at) s does not wake a turning cat", began && kept && after.isSubset(of: [.turnOver, .sleep]), "\(after)")
+        }
+        check("extra acts keep the full rate", motions.allSatisfy { Overlay.rate($0, idle: 60, still: true) == 60 } && Overlay.rate(.play, idle: 9, still: true) == 60)
+        check("resting still saves power", Overlay.rate(.sit, idle: 9, still: true) == 30 && Overlay.rate(.idle, idle: 1, still: true) == 60 && Overlay.rate(.sit, idle: 9, still: false) == 60 && Overlay.rate(.sleep, idle: 46, still: true) == 15)
+        func sound(_ id: UInt64, _ muted: Bool?) -> SystemVolume.State { SystemVolume.State(volume: 0.5, muted: muted, output: (id, false)) }
+        check("only a mute of the same output counts", Overlay.muted(sound(1, false), sound(1, true)) && !Overlay.muted(sound(1, false), sound(2, true)) && !Overlay.muted(nil, sound(1, true)) && !Overlay.muted(sound(1, true), sound(1, true)))
+        /// The same pose with and without the lighter paws: which pixels change?
+        func paint(_ s: Style, _ counts: (Int, Int, Int) -> Bool) -> (all: Int, changed: Int) {
+            func bytes(_ light: Float) -> [UInt8] {
+                var p = Pose(); p.fl = V3(30, 7, 50); p.pawLight = light
+                let i = Renderer.shared.image(buildRig(p, style: s, heading: -0.8, eyes: .open, spinner: -1, time: 0), crop: CGRect(x: 0, y: 0, width: 240, height: 220), scale: 1)
+                return i?.dataProvider?.data.map { [UInt8]($0 as Data) } ?? []
+            }
+            let a = bytes(0), b = bytes(1); var all = 0, changed = 0
+            for i in stride(from: 0, to: a.count, by: 4) where counts(Int(a[i + 2]), Int(a[i + 1]), Int(a[i])) {     // stored as blue, green, red
+                all += 1; if (0..<3).contains(where: { abs(Int(a[i + $0]) - Int(b[i + $0])) > 2 }) { changed += 1 }
+            }
+            return (all, changed)
+        }
+        let tan = paint(Style(id: "tan", pattern: .tuxedo, fur: "2B2422", fur2: "BF8650")) { r, _, b in r - b > 80 }
+        check("tan paws stay tan", tan.all > 100 && tan.changed == 0, "\(tan)")
+        for s in Style.builtins where ["marmalade", "calico", "bunny", "siamese"].contains(s.id) { let p = paint(s) { _, _, _ in true }; check("\(s.name) keeps its paws", p.changed < 20, "\(p)") }
+        let black = paint(Style.builtins[0]) { _, _, _ in true }; check("black paws still get lighter", black.changed > 100, "\(black)")
+        let resting = fresh(); resting.allowSleep = false
+        var lastRest: Act?, repeated = false, choices = 0
+        for _ in 0..<12000 {
+            let old = resting.anim.act
+            resting.step(0.05, still)
+            let a = resting.anim.act
+            if a != old, a == .stretch || Act.alone.contains(a) {
+                repeated = repeated || lastRest == a; lastRest = a; choices += 1
+            }
+        }
+        check("no repeat in sitting breaks", choices > 20 && !repeated)
+        let turn = fresh()
+        turn.pick = { $0.contains(.turnOver) ? .turnOver : $0[0] }
+        let startSide = cos(turn.anim.heading)
+        _ = run(80, turn) { _, _ in still }
+        check("turn settles on the other side", turn.anim.act == .sleep && cos(turn.anim.heading) * startSide < 0)
+        let hours = fresh()
+        var taps = 0
+        for i in 0...120 {
+            hours.step(1 / 60, MouseSample(p: still.p, typed: true, uptime: Double(i * 60)))
+            if run(2.5, hours, { _, _ in still }).contains(.breakTap) { taps += 1 }
+        }
+        check("two hours of work give two reminders", taps == 2, "\(taps)")
         var f = fresh(); check("settles to idle", f.anim.act == .idle, f.anim.act.rawValue)
         let paw = projectGround(cos(f.anim.heading) * 33, sin(f.anim.heading) * 33)
         check("paws rest on the pointer", hypot(f.pos.x + CGFloat(paw.x) * 0.72 - 500, f.pos.y + CGFloat(paw.y) * 0.72 - 501) < 2)
@@ -74,14 +468,82 @@ enum SelfTest {
         check("one sound per scroll", cues(1) { _, _ in var m = at(500, 500); m.scroll = 4; return m } == [.roll])
         check("one sound per volume change", cues(1) { _, i in var m = at(500, 500); m.volume = i == 1 ? 0.5 : nil; return m } == [.meow])
         check("hard shake sounds once", cues(1.6) { t, _ in at(500 + 150 * CGFloat(sin(t * 2 * .pi * 4)), 500) } == [.fall])
-        check("moving and resting are silent", cues(60) { t, _ in at(500 + min(400, 300 * t), 500) }.isEmpty)
+        check("moving is silent", cues(2) { t, _ in at(500 + 200 * t, 500) }.isEmpty)
+        let rest = cues(60) { _, _ in at(500, 500) }; check("resting only murmurs now and then", Set(rest) == [.stretch, .sleep] && rest.filter { $0 == .sleep }.count == 1 && rest.count < 5, "\(rest)")
+        check("no murmurs while you type", cues(60) { _, i in var m = at(500, 500); m.typed = i % 60 == 0; return m }.isEmpty)
+        check("wakes up with a sound", cues(61) { t, _ in at(t > 60 ? 530 : 500, 500) }.last == .wake)
+        check("a drag squeaks once in a while", cues(4) { t, i in var m = at(500 + 100 * t.truncatingRemainder(dividingBy: 2), 500); m.left = t.truncatingRemainder(dividingBy: 2) < 1; m.leftClicks = i % 120 == 0 ? 1 : 0; return m } == [.leftPaw, .drag, .leftPaw])
+        check("asks once when an app opens", cues(3) { t, _ in var m = at(500, 500); m.busy = t > 0.5; return m } == [.loading])
+        do { let f = left(.yarn); var n = 0; for _ in 0..<(18 * 60) { f.step(1 / 60, at(500, 500)); if f.cue == .play { n += 1 } }; check("one sound when it starts to play", n == 1, "\(n)") }
+        let moments: [Plaything: Float] = [.yarn: 3, .mouse: 3.1, .feather: 2.1, .fish: 2.5]
+        for toy in Plaything.real {
+            let f = left(toy), moment = moments[toy]!
+            check("sound for \(toy.rawValue)", Sounds.name(.play, .cat, toy: toy) == "cat-play-\(toy.rawValue)")
+            var times: [Float] = []
+            for i in 0..<1200 {
+                f.step(i % 2 == 0 ? 0.012 : 0.038, at(500, 500))
+                if f.cue == .play { times.append(f.anim.t) }
+            }
+            check("one \(toy.rawValue) cue at \(moment) s", times.count == 1 && times[0] >= moment && times[0] - moment < 0.1, "\(times)")
+        }
+        do {
+            let f = left(.any); f.allowSleep = false
+            var cues: [Int] = [], onTime = true
+            for i in 0..<(120 * 30) {
+                f.step(1 / 30, at(500, 500))
+                if f.cue == .play { cues.append(i); onTime = onTime && abs(f.anim.t - moments[f.anim.toy]!) < 0.1 }
+            }
+            check("later play sessions respect the 45 s limit and the chosen toy", cues.count >= 2 && onTime && zip(cues, cues.dropFirst()).allSatisfy { $1 - $0 >= 45 * 30 }, "\(cues)")
+        }
+        let cats = Sounds.names.filter { $0.hasPrefix("cat-") }
+        check("all cat sounds have multiple takes", cats.count == 14 && cats.allSatisfy { Bundle.main.url(forResource: "\($0)-2", withExtension: "wav", subdirectory: "Sounds") != nil })
+        let files = Bundle.main.urls(forResourcesWithExtension: "wav", subdirectory: "Sounds") ?? []
+        // Bundle lists relative URLs but looks up absolute URLs for the same files.
+        check("every bundled take is in the sound list", files.map(\.path).sorted() == Sounds.names.flatMap(Sounds.takes).map(\.path).sorted())
         let broken = Sounds.shared.broken(); check("every sound file plays", broken.isEmpty, broken.joined(separator: " "))
+        check("the audio list has every sound once", Animal.allCases.allSatisfy { a in Sounds.list.compactMap { Sounds.name($0.act, a) }.sorted() == Set(Act.allCases.compactMap { Sounds.name($0, a) }).sorted() })
+        check("cats have a sound for every line of the list, the others for six", Animal.allCases.allSatisfy { a in Sounds.list.filter { Sounds.name($0.act, a) != nil }.count == (a == .cat ? Sounds.list.count : 6) })
+        check("a cat can have its own meow", Sounds.name(.meow, .cat) == "cat-meow-kitten" && Sounds.name(.meow, .cat, "soft") == "cat-meow-soft" && Sounds.name(.meow, .cat, "mine.m4a") == "mine.m4a" && Sounds.name(.meow, .dog, "soft") == "voice-dog")
+        _ = Sounds.shared.play(.purr, .cat, nil, volume: 0)
+        check("nothing keeps playing after stop", Sounds.shared.stop())
+        do { let s = Sounds.shared; _ = s.play(.purr, .cat, nil, volume: 0); let on = s.playing; s.hush(); check("switching off also stops what is playing", on && !s.playing) }
+        do {
+            let s = Sounds.shared
+            func purr() -> [URL] { _ = s.play(.purr, .cat, nil, volume: 0); return s.active }
+            var picks: [URL] = []
+            for _ in 0..<50 { picks += purr(); s.hush() }
+            check("50 purrs use all takes without adjacent repeats", picks.count == 50 && Set(picks) == Set(Sounds.takes("cat-purr")) && zip(picks, picks.dropFirst()).allSatisfy { $0 != $1 })
+            let first = purr()
+            check("a quick repeat leaves the same take playing alone", first.count == 1 && purr() == first)
+            Thread.sleep(forTimeInterval: 0.55)
+            let next = purr()
+            check("a later repeat replaces the take without overlap", next.count == 1 && next != first)
+            s.hush()
+        }
         for _ in 0..<200 { let r = Style.random(); if (try? JSONDecoder().decode(Style.self, from: JSONEncoder().encode(r))) != r { check("style round trip", false) } }
         f = fresh(); _ = run(0.6, f) { _, _ in at(900, 500) }; _ = run(1.5, f) { _, _ in at(900, 500) }
         check("turns back to face you", abs(wrapAngle(f.anim.heading + 0.8)) < 0.1, "\(f.anim.heading)")
         if ProcessInfo.processInfo.environment["CATCURSOR_DIR"] != nil {
             let q = Model(), was = (q.sounds, q.soundVolume); q.sounds = false; q.soundVolume = 0.3
             check("sound settings are remembered", { let r = Model(); return !r.sounds && r.soundVolume == 0.3 }()); (q.sounds, q.soundVolume) = was
+            q.muted = [.leftPaw, .purr]; q.sounds = true
+            check("a sound can be off on its own", [Act.leftPaw, .bothPaws, .purr].allSatisfy { !q.audible($0) } && [Act.rightPaw, .roll, .fall, .meow].allSatisfy { q.audible($0) })
+            check("and is still off after a restart", Model().muted == [.leftPaw, .purr])
+            q.soundVolume = 0; check("a sound that is off is not played", !q.sound(.purr) && !q.sound(.walk) && q.sound(.meow))
+            check("the volume sample skips what is off", q.sample == .meow && { q.muted.insert(.meow); return q.sample == .rightPaw }())
+            q.sounds = false; check("the main switch turns them all off", Sounds.list.allSatisfy { !q.audible($0.act) }); q.muted = []
+            q.selected = "midnight"; q.sounds = true
+            for _ in 0..<2 {
+                q.sound(.play, toy: .fish)
+                let active = Sounds.shared.active
+                q.muted.insert(.play)
+                check("the play switch stops the current fish take", active.count == 1 && Sounds.takes("cat-play-fish").contains(active[0]) && !Sounds.shared.playing)
+                q.muted.remove(.play)
+            }
+            check("a recording of your own becomes the cat's meow", (try? q.useMeow(Bundle.main.url(forResource: "tap", withExtension: "wav", subdirectory: "Sounds")!)) != nil && q.current.voice?.hasSuffix(".wav") == true && !q.current.isBuiltin && q.sound(.meow))
+            let kept = q.current.voice; q.choose("soft"); check("another meow does not forget it", q.current.voice == "soft" && q.current.recording == kept); q.choose(kept)
+            check("a file that is no sound is refused", (try? q.useMeow(Bundle.main.url(forResource: "en", withExtension: "json", subdirectory: "Languages")!)) == nil && q.current.voice == kept)
+            q.remove(q.current); q.save(); (q.sounds, q.soundVolume) = was
             let a = Model(); a.selected = "marmalade"; a.edit { $0.fur = "3366FF" }; a.edit { $0.name = "Blue" }
             check("editing a built-in makes one copy", a.custom.count == 1 && a.current.name == "Blue" && Style.builtins[1].fur == "F08C2E")
             a.save(); let b = Model(); check("custom style survives a restart", b.custom == a.custom && b.current == a.current)
@@ -91,7 +553,7 @@ enum SelfTest {
             let ids = Lang.all.filter { $0.file == nil }.map(\.id); check("ships five languages", Set(ids).isSuperset(of: ["en", "zh-Hans", "fr", "ja", "es"]), "\(ids)")
             for l in Lang.all where l.file == nil && l.id != "en" { let gone = en.texts.keys.filter { Language.base($0) == $0 && l.texts[$0] == nil }; check("\(l.name) is complete", gone.isEmpty, gone.joined(separator: " ")) }
             var missing: [String] = []; func need(_ k: String) { if en.texts[k] == nil { missing.append(k) } }
-            Act.allCases.forEach { need("move.\($0.rawValue)") }; Plaything.allCases.forEach { need("toy.\($0.rawValue)") }; Animal.allCases.forEach { need("animal.\($0.rawValue)") }; Pattern.allCases.forEach { need("pattern.\($0)") }; Accessory.allCases.forEach { need("wear.\($0.rawValue)") }; Power.allCases.forEach { need("power.\($0.rawValue)") }; Style.builtins.forEach { need("style.\($0.id)") }
+            Act.allCases.forEach { need("\($0.extra ? "motion" : "move").\($0.rawValue)") }; Plaything.allCases.forEach { need("toy.\($0.rawValue)") }; Animal.allCases.forEach { need("animal.\($0.rawValue)") }; Pattern.allCases.forEach { need("pattern.\($0)") }; Accessory.allCases.forEach { need("wear.\($0.rawValue)") }; Power.allCases.forEach { need("power.\($0.rawValue)") }; Style.builtins.forEach { need("style.\($0.id)") }; Sounds.list.forEach { need($0.text) }; Sounds.meows.forEach { need("meow.\($0)") }
             check("every move and style has a text", missing.isEmpty, missing.joined(separator: " "))
             Lang.use("en"); check("English stays as it was", Style.builtins.allSatisfy { $0.title == $0.name && $0.says == $0.word } && Animal.cat.label == "Cat" && L("menu.off") == "Turn Off" && L("cursor.login") == "Open when I log in")
             func finds(_ w: [String]) -> String? { Lang.match(w)?.id }
@@ -114,6 +576,7 @@ enum SelfTest {
                 check("the language is remembered", { _ = Model(); return Lang.now?.id == l?.id }()); let had = Lang.all.count; _ = try? Lang.add(u); check("adding it again replaces it", Lang.all.count == had)
                 try? FileManager.default.removeItem(at: Lang.folder); m.language = ""
                 check("yarn is the first design", m.look == .yarn); m.look = .parts; check("the chosen design is remembered", Model().look == .parts); m.look = .yarn
+                _ = NSApplication.shared   // --logictest runs before main initializes the window server connection.
                 var gone = 0; let bar = NSStatusBar.system.statusItem(withLength: 24); var p: MenuPanel? = bar.button.map { MenuPanel(CatMenu(model: m, yarnOut: false, throwYarn: {}, customize: {}, quit: {}), under: $0) { gone += 1 } }
                 let z = p?.frame.size ?? .zero; check("the menu has a size and can take keys", z.width == 336 && z.height > 400 && z.height < 620 && p?.canBecomeKey == true, "\(z)")
                 p?.close(); p?.close(); check("the menu closes once", gone == 1, "\(gone)"); p = nil; NSStatusBar.system.removeStatusItem(bar)
@@ -189,7 +652,7 @@ enum SelfTest {
                 shot(Studio(model: m, tab: tab), "\(l.id)-\(k.rawValue)-\(tab)", CGSize(width: 940, height: 730)) { m.language = l.id }       // switched while open
             } }
             m.selected = "frog"; shot(Studio(model: m, tab: 2), "\(l.id)-emoji", CGSize(width: 940, height: 730))
-            for (k, id) in [(Look.yarn, "marmalade"), (.parts, "midnight")] { m.look = k; m.selected = id; shot(LanguagePicker(model: m) {}, "\(l.id)-picker-\(k.rawValue)"); shot(CatMenu(model: m, yarnOut: false, throwYarn: {}, customize: {}, quit: {}), "\(l.id)-menu-\(k.rawValue)") }
+            for (k, id) in [(Look.yarn, "marmalade"), (.parts, "midnight")] { m.look = k; m.selected = id; shot(LanguagePicker(model: m) {}, "\(l.id)-picker-\(k.rawValue)"); shot(CatMenu(model: m, yarnOut: false, throwYarn: {}, customize: {}, quit: {}), "\(l.id)-menu-\(k.rawValue)"); shot(AudioFeatures(model: m), "\(l.id)-audio-\(k.rawValue)") }
             for s in [Style.builtins[0], Style.builtins[12], Style.builtins[17]] { if let i = Still.image(s, act: .meow, t: 0.5, scale: 2) { Still.png(i, "\(dir)/\(l.id)-says-\(s.id).png") } }
         }
         (m.language, m.selected, m.look) = was

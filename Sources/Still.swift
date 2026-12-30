@@ -97,6 +97,32 @@ enum Still {
         if let i = c.makeImage() { png(i, path) }
     }
 
+    static func motions(_ path: String) {
+        let list = Act.groups.flatMap(\.acts), w = 1220, h = list.count * 160
+        guard let s = Style.builtins.first(where: { $0.id == "midnight" }),
+              let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { exit(1) }
+        let old = NSGraphicsContext.current; NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+        defer { NSGraphicsContext.current = old }
+        for (row, act) in list.enumerated() {
+            let y = h - (row + 1) * 160, a = Animator()
+            c.setFillColor(NSColor(hex: row.isMultiple(of: 2) ? "FAF8F3" : "E9EEF0").cgColor)
+            c.fill(CGRect(x: 0, y: y, width: w, height: 160))
+            (act.rawValue as NSString).draw(at: CGPoint(x: 16, y: y + 71), withAttributes: [.font: NSFont.systemFont(ofSize: 16, weight: .semibold), .foregroundColor: NSColor(hex: "303442")])
+            a.play(act.rest); a.seek(24); a.play(act)
+            for col in 0..<6 {
+                let t = (act.duration ?? 2) * (Float(col) + 0.6) / 6
+                while a.t < t { a.step(1 / 60) }
+                let f = buildRig(a.pose, style: s, heading: a.heading + a.spin, eyes: a.eyes, spinner: -1, time: a.time)
+                let box = CGRect(x: 32, y: act == .bellyUp ? 18 : 32, width: 176, height: 160)
+                guard let g = Renderer.shared.image(f, crop: box, scale: 1) else { exit(1) }
+                c.saveGState(); c.translateBy(x: CGFloat(164 + col * 176) - box.minX, y: CGFloat(y) - box.minY)
+                c.clip(to: box); c.draw(g, in: box); Effects.draw(c, a, f, s); c.restoreGState()
+            }
+        }
+        guard let i = c.makeImage(), let data = NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:]),
+              (try? data.write(to: URL(fileURLWithPath: path))) != nil else { exit(1) }
+    }
+
     static func png(_ i: CGImage, _ path: String) { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path)) }
 
     static func sheet(_ path: String) {
