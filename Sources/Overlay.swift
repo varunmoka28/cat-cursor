@@ -97,10 +97,24 @@ func catOverlayOrigin(position: CGPoint, pointer: CGPoint, pawOffset: CGPoint, r
 /// transparent cat canvas and the effects layers always stay click-through.
 private final class CatSelectionView: NSView {
     var down: ((CGPoint) -> Void)?, dragged: ((CGPoint) -> Void)?, up: ((CGPoint) -> Void)?
+    var segments: [(CGPoint, CGPoint, CGFloat)] = [] { didSet { if highlighted { needsDisplay = true } } }
+    var highlighted = false { didSet { if highlighted != oldValue { needsDisplay = true; displayIfNeeded() } } }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func draw(_ dirty: NSRect) {
-        // A nonzero alpha lets WindowServer route clicks to the compact panel.
-        NSColor(white: 1, alpha: 0.012).setFill(); dirty.fill()
+        guard let c = NSGraphicsContext.current?.cgContext else { return }
+        c.clear(dirty)
+        guard highlighted else { return }
+        // Indicate the actual body/head hit area only when the cursor hovers
+        // during released mode. A visible alpha avoids an invisible capture
+        // surface; copy blending prevents overlap from making it opaque.
+        c.saveGState(); defer { c.restoreGState() }
+        c.setBlendMode(.copy); c.setLineCap(.round)
+        let tint = NSColor.controlAccentColor.withAlphaComponent(0.20).cgColor
+        c.setFillColor(tint); c.setStrokeColor(tint)
+        for (a, b, d) in segments {
+            if a == b { c.fillEllipse(in: CGRect(x: a.x - d, y: a.y - d, width: 2 * d, height: 2 * d)) }
+            else { c.setLineWidth(2 * d); c.beginPath(); c.move(to: a); c.addLine(to: b); c.strokePath() }
+        }
     }
     private func screenPoint(_ e: NSEvent) -> CGPoint { window?.convertPoint(toScreen: e.locationInWindow) ?? NSEvent.mouseLocation }
     override func mouseDown(with event: NSEvent) { down?(screenPoint(event)) }
@@ -127,8 +141,13 @@ private final class OverlayCat {
     init() {
         window.contentView = cat; target.contentView = hitView
         (target as? NSPanel)?.becomesKeyOnlyIfNeeded = true
+        target.acceptsMouseMovedEvents = true
     }
-    func hideTarget() { if !target.ignoresMouseEvents { target.ignoresMouseEvents = true }; if target.isVisible { target.orderOut(nil) } }
+    func enableTarget(_ enabled: Bool) {
+        if enabled { hitView.highlighted = true; hitView.displayIfNeeded(); target.ignoresMouseEvents = false }
+        else { target.ignoresMouseEvents = true; hitView.highlighted = false }
+    }
+    func hideTarget() { enableTarget(false); if target.isVisible { target.orderOut(nil) } }
     func hide() { hideTarget(); window.orderOut(nil); power.hide(); follower.anim.hush() }
     func park(at p: CGPoint) {
         follower.resetForRestart(); follower.jump(to: p); follower.anim.hush()
@@ -169,7 +188,10 @@ private final class OverlayCat {
                                   width: abs(a.x - b.x) + 2 * d, height: abs(a.y - b.y) + 2 * d))
         }.intersection(window.frame)
         guard !hitFrame.isNull, !hitFrame.isEmpty else { hideTarget(); return }
-        if target.frame != hitFrame { target.setFrame(hitFrame, display: true) }
+        if target.frame != hitFrame { target.setFrame(hitFrame, display: false) }
+        hitView.segments = hitSegments.map { a, b, r in
+            (CGPoint(x: a.x - hitFrame.minX, y: a.y - hitFrame.minY), CGPoint(x: b.x - hitFrame.minX, y: b.y - hitFrame.minY), r)
+        }
         if !target.isVisible { target.orderFrontRegardless() }
     }
     func contains(_ point: CGPoint) -> Bool {
@@ -462,7 +484,7 @@ final class Overlay: NSObject {
         // Isolate clicks to the foremost matching compact target; blank canvas
         // and all other windows keep receiving ordinary mouse input.
         let chosen = selection.pendingSlot ?? cats.indices.reversed().first { cats[$0].contains(point) }
-        for i in cats.indices { cats[i].target.ignoresMouseEvents = chosen != i }
+        for i in cats.indices { cats[i].enableTarget(chosen == i) }
     }
     private func selectDown(_ i: Int, at point: CGPoint) {
         guard running, dualMode, selection.isReleased, !quietFullscreen, !menuOpen,

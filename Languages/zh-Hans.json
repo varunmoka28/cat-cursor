@@ -256,6 +256,25 @@
     "word.tada": "当当！",
     "cursor.quietSystem": "系统静音时保持安静",
     "cursor.pauseBattery": "使用电池时暂停",
-    "cursor.pauseIdle": "空闲时暂停"
+    "cursor.pauseIdle": "空闲时暂停",
+    "menu.cursorSettings": "光标设置…",
+    "cursor.settingsTitle": "光标设置",
+    "cursor.openWindow": "在独立窗口中打开",
+    "cursor.section.pointer": "指针与可见性",
+    "cursor.section.play": "玩耍与打盹",
+    "cursor.section.quiet": "安静与专注",
+    "cursor.section.power": "电源与空闲",
+    "cursor.section.sound": "声音与动作",
+    "cursor.section.reacts": "启动与反应",
+    "cursor.hideArrow.note": "猫猫跟随指针时隐藏系统箭头。",
+    "cursor.dot.note": "点击时显示一个小圆点，让你仍能找到指针。",
+    "cursor.typing.note": "打字时让到一边。",
+    "cursor.naps.note": "安静几秒后，它会自己休息和睡觉。",
+    "cursor.quiet.note": "全屏应用在前台时关闭声音和特效。",
+    "cursor.quietSystem.note": "有应用在使用麦克风或摄像头时关闭声音和特效。",
+    "cursor.pauseBattery.note": "Mac 使用电池供电时暂停声音和特效。",
+    "cursor.pauseIdle.note": "两分钟没有键盘或鼠标操作后暂停声音和特效。",
+    "cursor.sounds.note": "开启或关闭所有声音。",
+    "cursor.login.note": "登录这台 Mac 时打开 Cat Cursor。"
   }
 }

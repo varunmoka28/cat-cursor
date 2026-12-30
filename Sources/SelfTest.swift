@@ -1042,6 +1042,17 @@ enum SelfTest {
             var missing: [String] = []; func need(_ k: String) { if en.texts[k] == nil { missing.append(k) } }
             Act.allCases.forEach { need("\($0.extra ? "motion" : "move").\($0.rawValue)") }; Plaything.allCases.forEach { need("toy.\($0.rawValue)") }; Animal.allCases.forEach { need("animal.\($0.rawValue)") }; Pattern.allCases.forEach { need("pattern.\($0)") }; Accessory.allCases.forEach { need("wear.\($0.rawValue)") }; Power.allCases.forEach { need("power.\($0.rawValue)") }; Style.builtins.forEach { need("style.\($0.id)") }; Sounds.list.forEach { need($0.text) }; Sounds.meows.forEach { need("meow.\($0)") }
             check("every move and style has a text", missing.isEmpty, missing.joined(separator: " "))
+            let cursorKeys = Array(Set(CursorSettingsContent.keys + ["menu.cursorSettings"] + Plaything.allCases.map { "toy.\($0.rawValue)" } + Act.allCases.map { "\($0.extra ? "motion" : "move").\($0.rawValue)" } + Act.groups.map(\.title))).sorted()
+            let noCursorText = cursorKeys.filter { k in guard let v = en.texts[k] else { return true }; return v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || v == k }
+            check("every Cursor settings text has a translation source", noCursorText.isEmpty, noCursorText.joined(separator: " "))
+            var badCursor: [String] = []
+            for l in Lang.all where l.file == nil && l.id != "en" {
+                for k in cursorKeys {
+                    guard let v = l.texts[k], !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { badCursor.append("\(l.id): \(k)"); continue }
+                    if v.count > 600 || Language.slots(v) != Language.slots(en.texts[k] ?? "") { badCursor.append("\(l.id): \(k)") }
+                }
+            }
+            check("Cursor settings texts pass the language checks in every language", badCursor.isEmpty, badCursor.prefix(8).joined(separator: " "))
             Lang.use("en"); check("English stays as it was", Style.builtins.allSatisfy { $0.title == $0.name && $0.says == $0.word } && Animal.cat.label == "Cat" && L("menu.off") == "Turn Off" && L("cursor.login") == "Open when I log in")
             func finds(_ w: [String]) -> String? { Lang.match(w)?.id }
             check("follows the computer", finds(["fr-CA"]) == "fr" && finds(["zh-CN"]) == "zh-Hans" && finds(["zh-Hans-SG"]) == "zh-Hans" && finds(["es_MX"]) == "es" && finds(["ja"]) == "ja" && finds(["xx", "ja-JP"]) == "ja" && finds(["en-GB", "fr"]) == "en")
@@ -1312,6 +1323,32 @@ enum SelfTest {
             for s in [Style.builtins[0], Style.builtins[12], Style.builtins[17]] { if let i = Still.image(s, act: .meow, t: 0.5, scale: 2) { Still.png(i, "\(dir)/\(l.id)-says-\(s.id).png") } }
         }
         (m.language, m.selected, m.look) = was
+    }
+
+    /// Picture of the Cursor settings, drawn off screen with its own test settings. The named file shows every row;
+    /// a 500x700 window copy is written beside it.
+    static func snapCursor(_ path: String) {
+        if ProcessInfo.processInfo.environment["CATCURSOR_DIR"] == nil {
+            setenv("CATCURSOR_DIR", NSTemporaryDirectory() + "catcursor-snapcursor-\(UUID().uuidString)", 1)
+        }
+        _ = NSApplication.shared
+        let m = Model()
+        m.language = "en"; m.look = .yarn; m.toy = .yarn
+        m.hidePointer = true; m.showDot = true; m.hideTyping = true; m.naps = true
+        m.quietFullscreen = true; m.quietSystem = true; m.pauseBattery = true; m.pauseIdle = true
+        m.sounds = true; m.soundVolume = 0.5; m.loginError = nil
+        func shot<V: View>(_ v: V, _ size: CGSize, _ file: String) {
+            let h = NSHostingView(rootView: v), w = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+            h.frame = CGRect(origin: .zero, size: size); h.appearance = NSAppearance(named: .aqua)
+            w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .aqua); w.contentView = h
+            h.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date() + 0.2); h.layoutSubtreeIfNeeded()
+            if let r = h.bitmapImageRepForCachingDisplay(in: h.bounds) { h.cacheDisplay(in: h.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file)) }
+            w.contentView = nil
+        }
+        let page = CursorSettingsContent(model: m, preview: { _ in }, showsTitle: true).padding(20).frame(width: 500).background(m.look.page).preferredColorScheme(.light).tint(m.look.accent)
+        let h = max(700, NSHostingView(rootView: page).fittingSize.height)
+        shot(page.frame(width: 500, height: h, alignment: .top), CGSize(width: 500, height: h), path)
+        shot(CursorSettingsView(model: m), CGSize(width: 500, height: 700), path.replacingOccurrences(of: ".png", with: "-window.png"))
     }
 
     /// Picture of one of this app's own windows (needs no Screen Recording permission).
