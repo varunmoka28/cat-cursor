@@ -1024,10 +1024,10 @@ enum SelfTest {
             let kept = q.current.voice; q.choose("soft"); check("another meow does not forget it", q.current.voice == "soft" && q.current.recording == kept); q.choose(kept)
             check("a file that is no sound is refused", (try? q.useMeow(Bundle.main.url(forResource: "en", withExtension: "json", subdirectory: "Languages")!)) == nil && q.current.voice == kept)
             q.remove(q.current); q.save(); (q.sounds, q.soundVolume) = was
-            let q = Model(), was = (q.sounds, q.soundVolume, q.locateDelay); q.sounds = false; q.soundVolume = 0.3; q.locateDelay = 0.55
-            check("sound settings are remembered", { let r = Model(); return !r.sounds && r.soundVolume == 0.3 }()); q.sounds = was.0; q.soundVolume = was.1
+            let q2 = Model(), was2 = (q2.sounds, q2.soundVolume, q2.locateDelay); q2.sounds = false; q2.soundVolume = 0.3; q2.locateDelay = 0.55
+            check("sound settings are remembered", { let r = Model(); return !r.sounds && r.soundVolume == 0.3 }()); q2.sounds = was2.0; q2.soundVolume = was2.1
             check("locate delay is remembered", Model().locateDelay == 0.55)
-            q.locateDelay = Model.defaultLocateDelay
+            q2.locateDelay = Model.defaultLocateDelay
             check("locate delay restores its default", Model().locateDelay == Model.defaultLocateDelay)
             let a = Model(); a.selected = "marmalade"; a.edit { $0.fur = "3366FF" }; a.edit { $0.name = "Blue" }
             check("editing a built-in makes one copy", a.custom.count == 1 && a.current.name == "Blue" && Style.builtins[1].fur == "F08C2E")

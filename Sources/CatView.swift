@@ -62,7 +62,7 @@ final class CatView: NSView {
                 tigerFrame = lastTigerFrame ?? catalog.frame(for: .walk, phase: 0)
             }
         } else { tigerFrame = nil }
-        let f = buildRig(renderPose, style: s, heading: catHeading, eyes: a.eyes, spinner: a.act == .loading ? frac(a.time * 1.1) : -1, time: a.time, evolution: visualEvolution, tigerAnchor: pawAnchor, tigerHeading: morphHeading ?? a.heading, tigerRotation: 0, tigerTurnRate: 0, tigerFrame: tigerFrame, tigerMirror: tigerMirror, wind: a.wind)
+        let f = buildRig(renderPose, style: s, heading: catHeading, eyes: a.eyes, spinner: a.act == .loading ? frac(a.time * 1.1) : -1, time: a.time, wind: a.wind, evolution: visualEvolution, tigerAnchor: pawAnchor, tigerHeading: morphHeading ?? a.heading, tigerRotation: 0, tigerTurnRate: 0, tigerFrame: tigerFrame, tigerMirror: tigerMirror)
         let pic = s.animal == .picture
         metal.isHidden = pic; sticker.isHidden = !pic; stickerShadow.isHidden = !pic
         if pic { drawSticker(a, s) } else { Renderer.shared.draw(f, in: metal) }

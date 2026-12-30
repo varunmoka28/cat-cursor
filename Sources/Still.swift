@@ -24,7 +24,7 @@ enum Still {
         let tigerFrame = canMorph && visualEvolution >= 0.94
             ? catalog.frame(for: a.tigerAct, phase: a.phase, time: a.t, fallbackTime: a.time)
             : nil
-        let f = buildRig(p, style: s, heading: catHeading, eyes: a.eyes, spinner: act == .loading ? frac(t) : -1, time: t, shadow: shadow, evolution: visualEvolution, tigerHeading: heading, tigerRotation: 0, tigerFrame: tigerFrame, wind: a.wind)
+        let f = buildRig(p, style: s, heading: catHeading, eyes: a.eyes, spinner: act == .loading ? frac(t) : -1, time: t, shadow: shadow, wind: a.wind, evolution: visualEvolution, tigerHeading: heading, tigerRotation: 0, tigerFrame: tigerFrame)
         if let g = Renderer.shared.image(f, crop: crop, scale: scale) { c.draw(g, in: crop) }
         if includeEffects { Effects.draw(c, a, f, s, bones: bones) }
         return c.makeImage()
@@ -81,7 +81,7 @@ enum Still {
                 }
                 let view = CGRect(x: 0, y: 0, width: 520, height: 260), o = CGPoint(x: CGFloat(col) * 520, y: y0)
                 if let g = SparkRenderer.shared.image(p.sparks(s, k: k), view, scale: 1) { c.draw(g, in: view.offsetBy(dx: o.x, dy: o.y)) }
-                let a = f.anim, r = buildRig(a.pose, style: s, heading: a.heading, eyes: a.eyes, spinner: -1, time: a.time, wind: a.wind), box = CGRect(x: 0, y: 0, width: 240, height: 220)
+                let a = f.anim, r = buildRig(a.pose, style: s, heading: a.heading, eyes: a.eyes, spinner: -1, time: a.time), box = CGRect(x: 0, y: 0, width: 240, height: 220)
                 if let g = Renderer.shared.image(r, crop: box, scale: k) { c.draw(g, in: CGRect(x: o.x + f.pos.x - 120 * k, y: o.y + f.pos.y - 58 * k, width: 240 * k, height: 220 * k)) }
             }
         }
