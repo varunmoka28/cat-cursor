@@ -148,6 +148,7 @@ final class Follower {
     private var locateQuiet = 0.0         // hysteresis keeps the effect alive across a missed frame
     private var locateCandidate = 0.0     // continuous fast-motion time before magnification starts
     var locateDelay = 0.6                // seconds, supplied by Model
+    var shakeToFind = true               // false disables shake magnification and tiger morph
     private var wanted: Float = -2.3
     private var downAt: CGPoint?, dragging = false, scrollIdle: Double = 9
     private var reversals: [(at: Double, speed: Double)] = [], dirX: CGFloat = 0, runX: CGFloat = 0, runStart: Double = 0
@@ -249,7 +250,8 @@ final class Follower {
             // the normal speed gate.
             locateActive = true; locateQuiet = 0; locateCandidate = 0
         }
-        let locateAllowed = (!m.left && !m.right && !m.other || tigerDragLatched) && !m.small
+        if !shakeToFind { tigerDragLatched = false; tigerDragQuiet = 0 }
+        let locateAllowed = shakeToFind && (!m.left && !m.right && !m.other || tigerDragLatched) && !m.small
 
         // Shake: several quick left-right reversals. Speed tells petting from shaking.
         let pointerSpeed = moved / CGFloat(max(0.001, dt))

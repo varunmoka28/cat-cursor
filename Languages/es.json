@@ -248,6 +248,10 @@
     "word.brrr": "¡BRRR!",
     "word.boom": "¡BUM!",
     "word.poof": "¡PUF!",
-    "word.tada": "¡TACHÁN!"
+    "word.tada": "¡TACHÁN!",
+    "cursor.shake": "Agitar para encontrar",
+    "cursor.quietSystem": "Silencio cuando el sistema está en silencio",
+    "cursor.pauseBattery": "Pausar con batería",
+    "cursor.pauseIdle": "Pausar cuando esté inactivo"
   }
 }

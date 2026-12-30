@@ -255,6 +255,10 @@
     "word.brrr": "BRRR!",
     "word.boom": "BOOM!",
     "word.poof": "POOF!",
-    "word.tada": "TA-DA!"
+    "word.tada": "TA-DA!",
+    "cursor.shake": "Shake to find",
+    "cursor.quietSystem": "Quiet when the system is quiet",
+    "cursor.pauseBattery": "Pause on battery",
+    "cursor.pauseIdle": "Pause when idle"
   }
 }

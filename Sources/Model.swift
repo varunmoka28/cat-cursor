@@ -15,6 +15,7 @@ final class Model: ObservableObject {
     @Published var size: Double { didSet { d.set(size, forKey: "size") } }
     @Published var opacity: Double { didSet { d.set(opacity, forKey: "opacity") } }
     @Published var locateDelay: Double { didSet { d.set(locateDelay, forKey: "locateDelay") } }
+    @Published var shakeToFind: Bool { didSet { d.set(shakeToFind, forKey: "shakeToFind") } }
     @Published var hidePointer: Bool { didSet { d.set(hidePointer, forKey: "hidePointer") } }
     @Published var showDot: Bool { didSet { d.set(showDot, forKey: "showDot") } }
     @Published var hideTyping: Bool { didSet { d.set(hideTyping, forKey: "hideTyping") } }
@@ -45,9 +46,10 @@ final class Model: ObservableObject {
     private var saving: DispatchWorkItem?
 
     init() {
-        d.register(defaults: ["selected": "midnight", "enabled": true, "size": 72, "opacity": 1, "hidePointer": true, "showDot": true, "hideTyping": true, "naps": true, "quietSystem": true, "pauseBattery": true, "pauseIdle": true, "quietFullscreen": true, "sounds": true, "soundVolume": 0.5, "breakEvery": 50, "locateDelay": Self.defaultLocateDelay])
+        d.register(defaults: ["selected": "midnight", "enabled": true, "size": 72, "opacity": 1, "hidePointer": true, "showDot": true, "hideTyping": true, "naps": true, "quietSystem": true, "pauseBattery": true, "pauseIdle": true, "quietFullscreen": true, "sounds": true, "soundVolume": 0.5, "breakEvery": 50, "locateDelay": Self.defaultLocateDelay, "shakeToFind": true])
         selected = d.string(forKey: "selected") ?? "midnight"; enabled = d.bool(forKey: "enabled")
         size = d.double(forKey: "size"); opacity = d.double(forKey: "opacity"); locateDelay = d.double(forKey: "locateDelay")
+        shakeToFind = d.bool(forKey: "shakeToFind")
         hidePointer = d.bool(forKey: "hidePointer"); showDot = d.bool(forKey: "showDot"); hideTyping = d.bool(forKey: "hideTyping"); naps = d.bool(forKey: "naps"); quietFullscreen = d.bool(forKey: "quietFullscreen")
         mutedMotions = Set((d.stringArray(forKey: "mutedMotions") ?? []).compactMap(Act.init(rawValue:)))
         sounds = d.bool(forKey: "sounds"); soundVolume = d.double(forKey: "soundVolume"); muted = Set((d.stringArray(forKey: "mutedSounds") ?? []).compactMap(Act.init(rawValue:)))

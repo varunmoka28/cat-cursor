@@ -295,6 +295,7 @@ final class Overlay: NSObject {
         follower.size = k; follower.allowSleep = model.naps && visit == nil; follower.toy = visit == nil ? model.toy : .none; follower.mutedMotions = model.mutedMotions
         follower.evolutionEnabled = model.current.animal == .cat && Renderer.shared.tigerAssetsAvailable(for: model.current.tigerPalette)
         follower.locateDelay = model.locateDelay
+        follower.shakeToFind = model.shakeToFind
         let wasP = follower.pos
         let morning = follower.morningDay
         follower.step(dt, m)

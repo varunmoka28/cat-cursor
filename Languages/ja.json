@@ -248,6 +248,10 @@
     "word.brrr": "ブルブル！",
     "word.boom": "ドーン！",
     "word.poof": "ドロン！",
-    "word.tada": "ジャーン！"
+    "word.tada": "ジャーン！",
+    "cursor.shake": "振って見つける",
+    "cursor.quietSystem": "システムが静かなときは静かにする",
+    "cursor.pauseBattery": "バッテリー駆動時は一時停止",
+    "cursor.pauseIdle": "アイドル時は一時停止"
   }
 }

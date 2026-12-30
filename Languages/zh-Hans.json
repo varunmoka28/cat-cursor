@@ -248,6 +248,10 @@
     "word.brrr": "好冷！",
     "word.boom": "轰！",
     "word.poof": "噗！",
-    "word.tada": "当当！"
+    "word.tada": "当当！",
+    "cursor.shake": "摇动以找到",
+    "cursor.quietSystem": "系统静音时保持安静",
+    "cursor.pauseBattery": "使用电池时暂停",
+    "cursor.pauseIdle": "空闲时暂停"
   }
 }
