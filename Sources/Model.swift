@@ -23,7 +23,6 @@ final class Model: ObservableObject {
     @Published var quietSystem: Bool { didSet { d.set(quietSystem, forKey: "quietSystem") } }
     @Published var pauseBattery: Bool { didSet { d.set(pauseBattery, forKey: "pauseBattery") } }
     @Published var pauseIdle: Bool { didSet { d.set(pauseIdle, forKey: "pauseIdle") } }
-    @Published var sounds: Bool { didSet { d.set(sounds, forKey: "sounds") } }
     @Published var sounds: Bool { didSet { d.set(sounds, forKey: "sounds"); if !sounds { Sounds.shared.hush() } } }
     @Published var soundVolume: Double { didSet { d.set(soundVolume, forKey: "soundVolume") } }
     @Published var muted: Set<Act> { didSet { d.set(muted.map(\.rawValue), forKey: "mutedSounds"); if muted.count > oldValue.count { Sounds.shared.hush() } } }      // sounds switched off one by one
