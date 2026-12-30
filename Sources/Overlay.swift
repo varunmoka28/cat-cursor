@@ -93,10 +93,104 @@ func catOverlayOrigin(position: CGPoint, pointer: CGPoint, pawOffset: CGPoint, r
                    y: zoomCenter.y - (zoomCenter.y - baseOrigin.y) * locateScale)
 }
 
+/// A tiny, nonactivating hit surface over the visible torso/head. The full
+/// transparent cat canvas and the effects layers always stay click-through.
+private final class CatSelectionView: NSView {
+    var down: ((CGPoint) -> Void)?, dragged: ((CGPoint) -> Void)?, up: ((CGPoint) -> Void)?
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func draw(_ dirty: NSRect) {
+        // A nonzero alpha lets WindowServer route clicks to the compact panel.
+        NSColor(white: 1, alpha: 0.012).setFill(); dirty.fill()
+    }
+    private func screenPoint(_ e: NSEvent) -> CGPoint { window?.convertPoint(toScreen: e.locationInWindow) ?? NSEvent.mouseLocation }
+    override func mouseDown(with event: NSEvent) { down?(screenPoint(event)) }
+    override func mouseDragged(with event: NSEvent) { dragged?(screenPoint(event)) }
+    override func mouseUp(with event: NSEvent) { up?(screenPoint(event)) }
+}
+
+/// Clamp parked feet to the monitor's visible frame, with bounded margins even
+/// for a tiny display and a negative/offset screen origin. Pure for self-tests.
+func parkedCatClamp(_ point: CGPoint, to frame: CGRect, size: CGFloat) -> CGPoint {
+    let xPad = min(frame.width / 2, 45 * size), topPad = min(frame.height / 2, 85 * size), bottomPad = min(frame.height / 2, 10 * size)
+    return CGPoint(x: min(frame.maxX - xPad, max(frame.minX + xPad, point.x)), y: min(frame.maxY - topPad, max(frame.minY + bottomPad, point.y)))
+}
+
+private final class OverlayCat {
+    let follower = Follower(), power = PowerLayer()
+    let cat = CatView(frame: .zero)
+    let window = overlayWindow(CGSize(width: 100, height: 100), level: 2001)
+    let target = overlayWindow(CGSize(width: 1, height: 1), level: 2003)
+    let hitView = CatSelectionView(frame: .zero)
+    private(set) var hitFrame = CGRect.zero
+    private var hitSegments: [(CGPoint, CGPoint, CGFloat)] = []
+
+    init() {
+        window.contentView = cat; target.contentView = hitView
+        (target as? NSPanel)?.becomesKeyOnlyIfNeeded = true
+    }
+    func hideTarget() { if !target.ignoresMouseEvents { target.ignoresMouseEvents = true }; if target.isVisible { target.orderOut(nil) } }
+    func hide() { hideTarget(); window.orderOut(nil); power.hide(); follower.anim.hush() }
+    func park(at p: CGPoint) {
+        follower.resetForRestart(); follower.jump(to: p); follower.anim.hush()
+        follower.anim.held = false; follower.anim.play(.sit)
+        power.hide()
+    }
+    func renderParked(_ dt: Double, style: Style, size k: CGFloat, opacity: CGFloat, screen: CGRect?) {
+        follower.anim.held = false; follower.anim.turnRate = 0; follower.anim.push = 0
+        follower.anim.play(.sit); follower.anim.step(Float(dt))
+        if let screen { follower.pos = parkedCatClamp(follower.pos, to: screen, size: k) }
+        let origin = CGPoint(x: follower.pos.x - CGFloat(originU.x) * k, y: follower.pos.y - CGFloat(originU.y) * k)
+        let frame = CGRect(origin: origin, size: CGSize(width: CGFloat(canvasW) * k, height: CGFloat(canvasH) * k))
+        if window.frame.size != frame.size { window.setFrame(frame, display: false) }
+        else if window.frame.origin != frame.origin { window.setFrameOrigin(frame.origin) }
+        window.alphaValue = opacity
+        cat.render(follower.anim, style, effects: false)
+    }
+    /// All selectable coordinates use AppKit screen points, including monitors
+    /// left of or below the main display. Match the rig's y-up projection.
+    func placeTarget(style: Style) {
+        let k = window.frame.width / CGFloat(canvasW)
+        guard k > 0 else { hideTarget(); return }
+        let a = follower.anim
+        let rig = buildRig(a.pose, style: style, heading: a.heading + a.spin, eyes: a.eyes, spinner: -1, time: a.time, wind: a.wind)
+        func point(_ x: Float, _ y: Float) -> CGPoint { CGPoint(x: window.frame.minX + CGFloat(x) * k, y: window.frame.minY + CGFloat(y) * k) }
+        hitSegments = rig.prims.compactMap { p in
+            guard let part = Part(rawValue: p.info.x), [.body, .neck, .head, .ear, .muzzle].contains(part) else { return nil }
+            // Slightly inset the maximum radius: blank canvas isn't selectable.
+            let radius = max(4, CGFloat(min(p.a.w, p.b.w)) * k * 0.88)
+            return (point(p.a.x, p.a.y), point(p.b.x, p.b.y), radius)
+        }
+        if style.animal == .picture {
+            let c = point(120, 83); hitSegments = [(c, c, max(8, 24 * k))]
+        }
+        hitFrame = hitSegments.reduce(CGRect.null) { r, segment in
+            let (a, b, d) = segment
+            return r.union(CGRect(x: min(a.x, b.x) - d, y: min(a.y, b.y) - d,
+                                  width: abs(a.x - b.x) + 2 * d, height: abs(a.y - b.y) + 2 * d))
+        }.intersection(window.frame)
+        guard !hitFrame.isNull, !hitFrame.isEmpty else { hideTarget(); return }
+        if target.frame != hitFrame { target.setFrame(hitFrame, display: true) }
+        if !target.isVisible { target.orderFrontRegardless() }
+    }
+    func contains(_ point: CGPoint) -> Bool {
+        guard hitFrame.contains(point), window.alphaValue > 0.05 else { return false }
+        return hitSegments.contains { a, b, r in
+            let dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy
+            let t = length > 0 ? max(0, min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length)) : 0
+            return hypot(point.x - a.x - t * dx, point.y - a.y - t * dy) <= r
+        }
+    }
+}
+
 final class Overlay: NSObject {
-    let follower = Follower()
-    private let cat = CatView(frame: .zero)
-    private let win = overlayWindow(CGSize(width: 100, height: 100), level: 2001)
+    private let cats = [OverlayCat(), OverlayCat()]
+    private var selection = DualCatSelection(), dualMode = false, lastControlledSlot = 0
+    private var selectionKeys: UInt32 = 0, selectionCounts: [UInt32] = [0, 0, 0], pendingSince: CFTimeInterval = 0
+    private var liveCat: OverlayCat { cats[selection.activeSlot ?? lastControlledSlot] }
+    var follower: Follower { liveCat.follower }
+    private var cat: CatView { liveCat.cat }
+    private var win: NSWindow { liveCat.window }
+    var power: PowerLayer { liveCat.power }
     private let dotWin = overlayWindow(CGSize(width: 96, height: 96), level: 2002)
     private let dot = CALayer(), glyph = CALayer()
     private var link: CADisplayLink?, before: CFTimeInterval = 0, slow: Double = 0, tick = 0
@@ -115,7 +209,7 @@ final class Overlay: NSObject {
     private(set) var quietFullscreen = false
     private var quietSystemActive = false, autoPaused = false
     private var quietNow: Bool { quietFullscreen || quietSystemActive }
-    let yarn = Yarn(), power = PowerLayer()
+    let yarn = Yarn()
     private var breaks = BreakTimer(), visit: Visit?, greet = false, greeting = 0.0, typedLast = false, realP = CGPoint.zero
     /// Self-test only: replaces the real mouse.
     var script: ((Double) -> MouseSample?)?
@@ -125,7 +219,12 @@ final class Overlay: NSObject {
 
     override init() {
         super.init()
-        win.contentView = cat
+        for i in cats.indices {
+            let h = cats[i].hitView
+            h.down = { [weak self] p in self?.selectDown(i, at: p) }
+            h.dragged = { [weak self] p in self?.selection.clickDragged(to: p) }
+            h.up = { [weak self] p in self?.selectUp(i, at: p) }
+        }
         let v = NSView(); v.wantsLayer = true; dotWin.contentView = v
         dot.bounds = CGRect(x: 0, y: 0, width: 9, height: 9); dot.cornerRadius = 4.5; dot.position = CGPoint(x: 48, y: 48)
         dot.borderWidth = 1.5; dot.borderColor = NSColor.white.cgColor; dot.backgroundColor = NSColor(white: 0.25, alpha: 0.95).cgColor
@@ -136,8 +235,11 @@ final class Overlay: NSObject {
     func start() {
         guard !running else { return }
         running = true; before = 0; breaks.reset(); visit = nil; greeting = 0; greet = false; typedLast = false; realP = NSEvent.mouseLocation
-        follower.resetForRestart()
+        dualMode = false; lastControlledSlot = 0
+        selection.reset(active: 0, optionCurrentlyHeld: NSEvent.modifierFlags.contains(.option))
+        cats[1].hide(); follower.resetForRestart()
         counts = readCounts(); keys = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
+        selectionCounts = counts; selectionKeys = keys
         screens = NSScreen.screens.map(\.frame)
         readDate(); follower.morningDay = model.morningDay
         // Baseline only: neither the initial device state nor the cat's entrance is user activity.
@@ -147,12 +249,20 @@ final class Overlay: NSObject {
         let pointer = NSEvent.mouseLocation
         follower.jump(to: CGPoint(x: pointer.x + 60, y: pointer.y + 30), pointer: pointer)
         win.orderFrontRegardless(); dotWin.orderFrontRegardless()
+        refreshDualMode(at: pointer)
         let onScroll: (NSEvent) -> Void = { [weak self] e in self?.scroll += e.scrollingDeltaY == 0 ? e.scrollingDeltaX : e.scrollingDeltaY }
         if let g = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel, handler: onScroll) { monitors.append(g) }
         if let l = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { onScroll($0); return $0 }) { monitors.append(l) }
-        let onMove: (NSEvent) -> Void = { [weak self] e in self?.recordMouseMove(e) }
+        let onMove: (NSEvent) -> Void = { [weak self] e in
+            self?.recordMouseMove(e); self?.updateTargetInteraction(at: NSEvent.mouseLocation)
+        }
         if let g = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: onMove) { monitors.append(g) }
         if let l = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved, handler: { onMove($0); return $0 }) { monitors.append(l) }
+        // Observe quick Option taps where event monitoring is available; frame
+        // polling below is the permission-free fallback. Never consume keys.
+        let onFlags: (NSEvent) -> Void = { [weak self] e in self?.observeSelectionInput(e.modifierFlags) }
+        if let g = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: onFlags) { monitors.append(g) }
+        if let l = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged, handler: { onFlags($0); return $0 }) { monitors.append(l) }
         let nc = NSWorkspace.shared.notificationCenter
         observers = [nc.addObserver(forName: NSWorkspace.willLaunchApplicationNotification, object: nil, queue: .main) { [weak self] _ in self?.busyUntil = CACurrentMediaTime() + 12 },
                      nc.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] _ in self?.busyUntil = min(self?.busyUntil ?? 0, CACurrentMediaTime() + 0.8) }]
@@ -170,11 +280,12 @@ final class Overlay: NSObject {
         monitors.forEach(NSEvent.removeMonitor); monitors = []
         observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver); observers = []
         motionDistance = 0; motionEvents = 0; lastMotionPoint = nil
-        win.orderOut(nil); dotWin.orderOut(nil); power.hide(); yarn.remove(); SystemPointer.show()
+        for actor in cats { actor.hide() }; dotWin.orderOut(nil); yarn.remove(); SystemPointer.show()
+        selection.reset(active: 0, optionCurrentlyHeld: NSEvent.modifierFlags.contains(.option)); dualMode = false; lastControlledSlot = 0
     }
     /// Walks to a corner, stretches and says it is time to move. The arrow comes back meanwhile, so you can go on working.
     func remind() {
-        guard running, visit == nil else { return }
+        guard running, visit == nil, !dualMode || !selection.isReleased else { return }
         let k = CGFloat(model.size) / 100, p = NSEvent.mouseLocation, s = (NSScreen.screens.first { $0.frame.contains(p) } ?? NSScreen.main)?.visibleFrame ?? .zero
         let c = Visit.corner(s, pointer: p, k: k)
         if typingHidden { follower.jump(to: c.edge); typingHidden = false }       // it was away: come in from the side
@@ -182,7 +293,7 @@ final class Overlay: NSObject {
     }
     /// Purrs, because you took your break.
     func welcome() {
-        guard running, visit == nil else { return }
+        guard running, visit == nil, !dualMode || !selection.isReleased else { return }
         greet = true; greeting = 5; typingHidden = false; follower.anim.say(L("break.back"), after: 2.1, for: 2.7)
     }
     /// The visit takes the place of the mouse for a while. Also tells the time for breaks.
@@ -208,7 +319,8 @@ final class Overlay: NSObject {
     }
     private func makeLink() {
         link?.invalidate()
-        link = win.displayLink(target: self, selector: #selector(frame(_:)))
+        // The primary window is always present, even while the other cat is controlled.
+        link = cats[0].window.displayLink(target: self, selector: #selector(frame(_:)))
         link?.add(to: .main, forMode: .common)       // .common keeps the cat alive while menus are open
     }
 
@@ -282,24 +394,137 @@ final class Overlay: NSObject {
         }
     }
 
+    private func screenNear(_ p: CGPoint) -> CGRect? {
+        let screen = NSScreen.screens.first { $0.frame.contains(p) } ?? NSScreen.screens.min { a, b in
+            hypot(a.frame.midX - p.x, a.frame.midY - p.y) < hypot(b.frame.midX - p.x, b.frame.midY - p.y)
+        }
+        return screen?.visibleFrame
+    }
+    private func separateFrom(_ base: CGPoint, size k: CGFloat) -> CGPoint {
+        let offset = max(106, 115 * k)
+        guard let screen = screenNear(base) else { return CGPoint(x: base.x + offset, y: base.y) }
+        let candidates = [CGPoint(x: base.x + offset, y: base.y), CGPoint(x: base.x - offset, y: base.y),
+                          CGPoint(x: base.x, y: base.y + offset), CGPoint(x: base.x, y: base.y - offset)]
+            .map { parkedCatClamp($0, to: screen, size: k) }
+        return candidates.max { a, b in hypot(a.x - base.x, a.y - base.y) < hypot(b.x - base.x, b.y - base.y) } ?? base
+    }
+    private func refreshDualMode(at pointer: CGPoint) {
+        let want = script == nil && model.dualCatsEnabled && model.dualStyles.count == 2
+        guard want != dualMode else { return }
+        let oldPos = follower.pos, held = NSEvent.modifierFlags.contains(.option)
+        for actor in cats { actor.hideTarget(); actor.power.hide() }
+        selection.reset(active: 0, optionCurrentlyHeld: held); dualMode = want; lastControlledSlot = 0
+        visit = nil; greet = false; greeting = 0; typingHidden = false; fade = 1; breaks.reset()
+        if want {
+            cats[1].park(at: separateFrom(cats[0].follower.pos, size: CGFloat(model.size) / 100))
+            cats[1].window.orderFrontRegardless()
+        } else {
+            cats[1].hide(); cats[0].follower.resetForRestart(); cats[0].follower.jump(to: oldPos, pointer: pointer)
+        }
+        rebaseInput(at: pointer)
+    }
+    private func rebaseInput(at pointer: CGPoint) {
+        counts = readCounts(); keys = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
+        selectionCounts = counts; selectionKeys = keys
+        scroll = 0; motionDistance = 0; motionEvents = 0; lastMotionPoint = nil
+        volumeEvent = nil; muteEvent = false; quitEvent = false; wakeEvent = false
+        realP = pointer; typedLast = false
+    }
+    private func observeSelectionInput(_ flags: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
+        guard running, dualMode, script == nil else { return }
+        let kc = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
+        if kc != selectionKeys { selection.keyActivity(); selectionKeys = kc }
+        let c = readCounts()
+        if c != selectionCounts { selection.buttonActivity(); selectionCounts = c }
+        let other = !flags.intersection([.command, .control, .shift, .function]).isEmpty || menuOpen
+        let old = selection.activeSlot
+        if selection.optionFlags(flags.contains(.option), otherModifiers: other, anyButtons: NSEvent.pressedMouseButtons != 0), let slot = old {
+            lastControlledSlot = slot; visit = nil; greet = false; greeting = 0; breaks.reset()
+            typingHidden = false; fade = 1
+            var parked = cats[slot].follower.pos
+            let otherPos = cats[1 - slot].follower.pos, k = CGFloat(model.size) / 100
+            if hypot(parked.x - otherPos.x, parked.y - otherPos.y) < 70 * k { parked = separateFrom(otherPos, size: k) }
+            cats[slot].park(at: parked)
+            rebaseInput(at: NSEvent.mouseLocation)
+            // Release is immediate, not gated by the display-link hide throttle.
+            dotWin.alphaValue = 0; SystemPointer.show()
+        }
+    }
+    private func updateTargetInteraction(at point: CGPoint) {
+        guard dualMode else { return }
+        guard running, selection.isReleased, !quietFullscreen, !menuOpen else {
+            for actor in cats { actor.hideTarget() }; selection.cancelSelection(); return
+        }
+        // Fail open if a mouse-up was lost (e.g. display disconnect). Allow
+        // briefly for AppKit's queued up event before cancelling the gesture.
+        if selection.pendingSlot != nil, NSEvent.pressedMouseButtons & 1 == 0,
+           CACurrentMediaTime() - pendingSince > 0.15 { selection.cancelSelection() }
+        // Isolate clicks to the foremost matching compact target; blank canvas
+        // and all other windows keep receiving ordinary mouse input.
+        let chosen = selection.pendingSlot ?? cats.indices.reversed().first { cats[$0].contains(point) }
+        for i in cats.indices { cats[i].target.ignoresMouseEvents = chosen != i }
+    }
+    private func selectDown(_ i: Int, at point: CGPoint) {
+        guard running, dualMode, selection.isReleased, !quietFullscreen, !menuOpen,
+              cats[i].contains(point) else { selection.cancelSelection(); return }
+        if selection.clickDown(slot: i, point: point) { pendingSince = CACurrentMediaTime() }
+    }
+    private func selectUp(_ i: Int, at point: CGPoint) {
+        guard running, dualMode, !quietFullscreen, !menuOpen else { selection.cancelSelection(); return }
+        guard selection.clickUp(slot: cats[i].contains(point) ? i : nil, point: point) else { updateTargetInteraction(at: point); return }
+        lastControlledSlot = i
+        for actor in cats { actor.hideTarget() }
+        let p = follower.pos
+        follower.resetForRestart(); follower.jump(to: p, pointer: point); follower.anim.hush(); follower.anim.held = false
+        follower.morningDay = model.morningDay
+        typingHidden = false; fade = 1; visit = nil; greet = false; greeting = 0; breaks.reset()
+        rebaseInput(at: point)
+        if model.hidePointer, !quietNow, !autoPaused { SystemPointer.hide() }
+    }
+    private func renderParkedCats(_ dt: Double, styles: [Style]) {
+        guard dualMode, styles.count == 2 else { return }
+        let k = CGFloat(model.size) / 100
+        for i in cats.indices where selection.activeSlot != i {
+            let actor = cats[i]
+            actor.renderParked(dt, style: styles[i], size: k, opacity: CGFloat(model.opacity), screen: screenNear(actor.follower.pos))
+        }
+        if selection.isReleased, !quietFullscreen, !menuOpen {
+            for i in cats.indices { cats[i].placeTarget(style: styles[i]) }
+        }
+        updateTargetInteraction(at: NSEvent.mouseLocation)
+    }
+
     @objc private func frame(_ l: CADisplayLink) {
         let now = l.timestamp, dt = before == 0 ? 1 / 60.0 : min(0.05, now - before); before = now
         tick += 1; slow += dt
         if slow > 0.2 { slow = 0; if script == nil { slowPoll() } }
+        refreshDualMode(at: NSEvent.mouseLocation)
+        observeSelectionInput()
+        let styles = model.dualStyles
+        let activeStyle = dualMode && styles.count == 2 ? styles[selection.activeSlot ?? lastControlledSlot] : model.current
         var m: MouseSample
         if let s = script { scriptT += dt; guard let x = s(scriptT) else { NSApp.terminate(nil); return }; m = x } else { m = sample() }
-        let real = m.p, held = m.left; if script == nil { m = breakTime(dt, m) }
+        let real = m.p, held = m.left
+        if dualMode && selection.isReleased {
+            // Free cursor mode does not dispatch mouse/key/system gestures to either cat.
+            SystemPointer.show(); dotWin.alphaValue = 0
+            keys = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
+            renderParkedCats(dt, styles: styles)
+            if quietFullscreen { yarn.setQuiet(true) } else { yarn.setQuiet(false); yarn.step(dt, pointer: real, held: held, catDrag: false) }
+            if l.preferredFrameRateRange.preferred != 60 { l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 60) }
+            return
+        }
+        if script == nil { m = breakTime(dt, m) }
 
-        if model.hidePointer, script == nil, visit == nil, !autoPaused { if tick % 6 == 0 { SystemPointer.hide() } } else { SystemPointer.show() }
+        if model.hidePointer, script == nil, visit == nil, !autoPaused, !dualMode || !quietNow { if tick % 6 == 0 { SystemPointer.hide() } } else { SystemPointer.show() }
         let k = CGFloat(model.size) / 100
         follower.size = k; follower.allowSleep = model.naps && visit == nil; follower.toy = visit == nil ? model.toy : .none; follower.mutedMotions = model.mutedMotions
-        follower.evolutionEnabled = model.current.animal == .cat && Renderer.shared.tigerAssetsAvailable(for: model.current.tigerPalette)
+        follower.evolutionEnabled = activeStyle.animal == .cat && Renderer.shared.tigerAssetsAvailable(for: activeStyle.tigerPalette)
         follower.locateDelay = model.locateDelay
         follower.shakeToFind = model.shakeToFind
         let wasP = follower.pos
-        let morning = follower.morningDay
         follower.step(dt, m)
-        if script == nil, !quietNow, !autoPaused, let c = follower.cue { model.sound(c, toy: follower.anim.toy) }
+        if script == nil, !quietNow, !autoPaused, let c = follower.cue { model.sound(c, style: activeStyle, toy: follower.anim.toy) }
 
         // Step aside while typing, like the normal pointer does.
         let kc = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
@@ -318,16 +543,17 @@ final class Overlay: NSObject {
         let baseScale = max(0.001, k * follower.shrink)
         let livePawAnchor = V2(originU.x + Float(follower.pawOffset.x / baseScale),
                                originU.y + Float(follower.pawOffset.y / baseScale))
-        cat.render(follower.anim, model.current, effects: !quietNow, evolution: Float(follower.evolutionProgress), pawAnchor: livePawAnchor, morphHeading: follower.evolutionHeading, tigerMirror: follower.tigerMirrorBlend)
+        cat.render(follower.anim, activeStyle, effects: !quietNow, evolution: Float(follower.evolutionProgress), pawAnchor: livePawAnchor, morphHeading: follower.evolutionHeading, tigerMirror: follower.tigerMirrorBlend)
         let q = k * follower.shrink
-        if quietNow || autoPaused { if power.showing { power.hide() } } else { power.step(dt, model.current, follower, k: q, alpha: win.alphaValue) }
+        if quietNow || autoPaused { if power.showing { power.hide() } } else { power.step(dt, activeStyle, follower, k: q, alpha: win.alphaValue) }
 
-        let showDot = model.showDot && model.hidePointer && !typingHidden && visit == nil && !autoPaused
+        renderParkedCats(dt, styles: styles)
+        let showDot = model.showDot && model.hidePointer && !typingHidden && visit == nil && !autoPaused && (!dualMode || !quietNow)
         dotWin.alphaValue = showDot ? 1 : 0
         dotWin.setFrameOrigin(CGPoint(x: real.x - 48, y: real.y - 48))
         if quietFullscreen { yarn.setQuiet(true) } else { yarn.setQuiet(false); yarn.step(dt, pointer: real, held: held, catDrag: false) }
 
-        let want = Self.rate(follower.anim.act, idle: follower.idle, still: hypot(follower.pos.x - wasP.x, follower.pos.y - wasP.y) < 0.05 && follower.locateScale < 1.01 && !yarn.moving && !power.showing)
+        let want: Float = dualMode ? 60 : Self.rate(follower.anim.act, idle: follower.idle, still: hypot(follower.pos.x - wasP.x, follower.pos.y - wasP.y) < 0.05 && follower.locateScale < 1.01 && !yarn.moving && !power.showing)
         if l.preferredFrameRateRange.preferred != want { l.preferredFrameRateRange = CAFrameRateRange(minimum: min(15, want), maximum: want == 60 ? 120 : want, preferred: want) }
     }
 

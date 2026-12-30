@@ -353,9 +353,27 @@ struct CursorSettings: View {
     @State private var motions = false
     private func slider(_ t: String, _ p: Bit, _ b: Binding<Double>, _ r: ClosedRange<Double>, _ done: (() -> Void)? = nil) -> some View { PlaySlider(label: L(t), part: p, look: model.look, style: model.current, range: r, value: b, done: done) }
     private func toggle(_ t: String, _ b: Binding<Bool>) -> some View { Toggle(isOn: b) { Text(L(t)) }.toggleStyle(PlayToggle(look: model.look, style: model.current)) }
+    private func petPicker(_ label: String, slot: Int) -> some View {
+        let selection = Binding(get: {
+            let pair = model.dualStyles
+            return pair.indices.contains(slot) ? pair[slot].id : ""
+        }, set: { model.chooseDualStyle($0, slot: slot) })
+        return Picker(L(label), selection: selection) {
+            ForEach(model.dualStyleOptions) { style in Text(style.title).tag(style.id) }
+        }.pickerStyle(.menu)
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             slider("cursor.size", .size, $model.size, 36...150); slider("cursor.opacity", .opacity, $model.opacity, 0.3...1)
+            Divider()
+            toggle("cursor.dualCats", $model.dualCatsEnabled)
+                .disabled(model.dualStyles.count != 2 && !model.dualCatsEnabled)
+            if model.dualCatsEnabled && model.dualStyles.count == 2 {
+                petPicker("cursor.dualCatFirst", slot: 0)
+                petPicker("cursor.dualCatSecond", slot: 1)
+            }
+            Text(L(model.dualStyles.count == 2 ? "cursor.dualCatsHint" : "cursor.dualCatsMissing"))
+                .font(.system(size: 11.5)).foregroundStyle(.black.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
             Divider()
             Tiles(label: L("toy.title"), look: model.look, tint: model.look.accent, items: Plaything.allCases.map { k in .init(id: k.rawValue, label: k.label, picture: Plaything.picture(k, 46), on: k == model.toy, pick: { model.toy = k }) }, across: 3)
             Text(L("toy.note")).font(.system(size: 11.5)).foregroundStyle(.black.opacity(0.65)).fixedSize(horizontal: false, vertical: true)

@@ -7,11 +7,24 @@ final class Model: ObservableObject {
     static let defaultLocateDelay = 0.6
     static let locateDelayRange = 0.1...1.0
     /// Tests set CATCURSOR_DIR and get their own settings, so they never touch the real ones.
-    private let d = ProcessInfo.processInfo.environment["CATCURSOR_DIR"] == nil ? UserDefaults.standard : UserDefaults(suiteName: "local.catcursor.test")!
+    private let d: UserDefaults = {
+        let env = ProcessInfo.processInfo.environment
+        guard env["CATCURSOR_DIR"] != nil else { return .standard }
+        // Independent previews can use a separate test-domain name without
+        // touching the legacy test suite or the running Cat Cursor's settings.
+        let requested = env["CATCURSOR_DEFAULTS_SUITE"] ?? ""
+        let suite = requested.hasPrefix("local.catcursor.test.") ? requested : "local.catcursor.test"
+        return UserDefaults(suiteName: suite)!
+    }()
     private let file = Store.folder.appendingPathComponent("styles.json")
-    @Published var custom: [Style] = [] { didSet { scheduleSave() } }
+    @Published var custom: [Style] = [] { didSet { scheduleSave(); if dualCatsEnabled { reconcileDualStyles() } } }
     @Published var selected: String { didSet { d.set(selected, forKey: "selected"); changed() } }
     @Published var enabled: Bool { didSet { d.set(enabled, forKey: "enabled"); onToggle?(enabled) } }
+    @Published var dualCatsEnabled: Bool { didSet {
+        d.set(dualCatsEnabled, forKey: "dualCatsEnabled")
+        if dualCatsEnabled { preferredDualIDs = dualStyles.map(\.id) }
+    } }
+    @Published private(set) var preferredDualIDs: [String] { didSet { d.set(preferredDualIDs, forKey: "dualStyleIDs") } }
     @Published var size: Double { didSet { d.set(size, forKey: "size") } }
     @Published var opacity: Double { didSet { d.set(opacity, forKey: "opacity") } }
     @Published var locateDelay: Double { didSet { d.set(locateDelay, forKey: "locateDelay") } }
@@ -47,7 +60,8 @@ final class Model: ObservableObject {
 
     init() {
         d.register(defaults: ["selected": "midnight", "enabled": true, "size": 72, "opacity": 1, "hidePointer": true, "showDot": true, "hideTyping": true, "naps": true, "quietSystem": true, "pauseBattery": true, "pauseIdle": true, "quietFullscreen": true, "sounds": true, "soundVolume": 0.5, "breakEvery": 50, "locateDelay": Self.defaultLocateDelay, "shakeToFind": false])
-        selected = d.string(forKey: "selected") ?? "midnight"; enabled = d.bool(forKey: "enabled")
+        let selectedID = d.string(forKey: "selected") ?? "midnight"
+        selected = selectedID; enabled = d.bool(forKey: "enabled")
         size = d.double(forKey: "size"); opacity = d.double(forKey: "opacity"); locateDelay = d.double(forKey: "locateDelay")
         shakeToFind = d.bool(forKey: "shakeToFind")
         hidePointer = d.bool(forKey: "hidePointer"); showDot = d.bool(forKey: "showDot"); hideTyping = d.bool(forKey: "hideTyping"); naps = d.bool(forKey: "naps"); quietFullscreen = d.bool(forKey: "quietFullscreen")
@@ -56,14 +70,65 @@ final class Model: ObservableObject {
         breaks = d.bool(forKey: "breaks"); breakEvery = min(120, max(20, d.double(forKey: "breakEvery"))); quietDay = d.string(forKey: "quietDay") ?? ""
         quietSystem = d.bool(forKey: "quietSystem"); pauseBattery = d.bool(forKey: "pauseBattery"); pauseIdle = d.bool(forKey: "pauseIdle")
         look = Look(rawValue: d.string(forKey: "look") ?? "") ?? .yarn; toy = Plaything(rawValue: d.string(forKey: "toy") ?? "") ?? .yarn
-        language = d.string(forKey: "language") ?? ""; Lang.use(language); Look.now = look
+        language = d.string(forKey: "language") ?? ""
+        var loadedStyles: [Style]? = nil
         if let x = try? Data(contentsOf: file) {
-            if let l = try? JSONDecoder().decode([Style].self, from: x) { custom = l }
+            if let l = try? JSONDecoder().decode([Style].self, from: x) { loadedStyles = l }
             else { try? FileManager.default.copyItem(at: file, to: Store.folder.appendingPathComponent("styles-unreadable-\(Int(Date().timeIntervalSince1970)).json")) }
         }
+        let savedPair = d.stringArray(forKey: "dualStyleIDs") ?? []
+        let savedMode = Self.dualCatsPreference(d.object(forKey: "dualCatsEnabled") as? Bool)
+        let resolved = Self.resolvedDualStyles(in: loadedStyles ?? [], preferredIDs: savedPair, selectedID: selectedID).map(\.id)
+        // Before opt-in, an unchosen pair remains unlatched. Enabling the mode
+        // latches the current default; a saved preference wins over later editor changes.
+        preferredDualIDs = savedMode || !savedPair.isEmpty ? resolved : []
+        dualCatsEnabled = savedMode
+        Lang.use(language); Look.now = look
+        if let l = loadedStyles { custom = l }
+        if dualCatsEnabled && preferredDualIDs != savedPair { d.set(preferredDualIDs, forKey: "dualStyleIDs") }
     }
     var all: [Style] { Style.builtins + custom }
     var current: Style { custom.first { $0.id == selected } ?? Style.builtins.first { $0.id == selected } ?? Style.builtins[0] }
+
+    /// Exclude ambiguous IDs rather than choosing an arbitrary copy of a style.
+    static func eligibleDualStyles(in styles: [Style]) -> [Style] {
+        let groups = Dictionary(grouping: styles) { $0.id.lowercased() }
+        return styles.filter { !$0.id.isEmpty && groups[$0.id.lowercased()]?.count == 1 }
+    }
+
+    /// Keep a user's explicitly chosen ordered pair. Otherwise use the selected
+    /// saved style and its next distinct neighbour, wrapping at the end of the list.
+    static func resolvedDualStyles(in styles: [Style], preferredIDs: [String] = [], selectedID: String? = nil) -> [Style] {
+        let eligible = eligibleDualStyles(in: styles)
+        guard eligible.count >= 2 else { return [] }
+        func index(_ id: String) -> Int? {
+            eligible.firstIndex { $0.id.caseInsensitiveCompare(id) == .orderedSame }
+        }
+        if preferredIDs.count == 2, let first = index(preferredIDs[0]), let second = index(preferredIDs[1]), first != second {
+            return [eligible[first], eligible[second]]
+        }
+        let first = selectedID.flatMap(index) ?? 0
+        return [eligible[first], eligible[(first + 1) % eligible.count]]
+    }
+    static func dualCatsPreference(_ saved: Bool?) -> Bool { saved ?? false }
+    var dualStyleOptions: [Style] { Self.eligibleDualStyles(in: custom) }
+    var dualStyles: [Style] { Self.resolvedDualStyles(in: custom, preferredIDs: preferredDualIDs, selectedID: selected) }
+
+    /// Latch a resolved pair so editing a different style does not swap the pets.
+    private func reconcileDualStyles() {
+        let ids = dualStyles.map(\.id)
+        if ids != preferredDualIDs { preferredDualIDs = ids }
+    }
+    func chooseDualStyle(_ id: String, slot: Int) {
+        guard slot == 0 || slot == 1,
+              let pick = dualStyleOptions.first(where: { $0.id == id }) else { return }
+        var ids = dualStyles.map(\.id)
+        guard ids.count == 2 else { return }
+        // Picking the other pet swaps the two positions, never duplicates it.
+        if ids[1 - slot] == pick.id { ids.swapAt(0, 1) }
+        else { ids[slot] = pick.id }
+        preferredDualIDs = ids
+    }
 
     /// Changing a built-in style makes a copy first, so the originals always stay.
     func edit(_ change: (inout Style) -> Void) {
@@ -115,7 +180,10 @@ final class Model: ObservableObject {
     }
     /// Both paws tap with the left paw's sound, so they share its switch.
     func audible(_ a: Act) -> Bool { sounds && !muted.contains(a == .bothPaws ? .leftPaw : a) }
-    @discardableResult func sound(_ a: Act, toy: Plaything = .yarn) -> Bool { audible(a) && play(a, toy: toy) }
+    @discardableResult func sound(_ a: Act, toy: Plaything = .yarn) -> Bool { sound(a, style: current, toy: toy) }
+    @discardableResult func sound(_ a: Act, style: Style, toy: Plaything = .yarn) -> Bool {
+        audible(a) && Sounds.shared.play(a, style.animal, style.voice, toy: toy, volume: soundVolume)
+    }
     @discardableResult func play(_ a: Act, toy: Plaything = .yarn) -> Bool { Sounds.shared.play(a, current.animal, current.voice, toy: toy, volume: soundVolume) }
     /// What lets you hear the volume you set: the voice, or the first sound that is not switched off.
     var sample: Act? { ([.meow] + Sounds.list.map(\.act)).first { audible($0) && Sounds.name($0, current.animal) != nil } }

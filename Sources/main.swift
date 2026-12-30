@@ -94,6 +94,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
 }
 
 let args = CommandLine.arguments
+if args.contains("--dualcat-logictest") {
+    let selectionOK = DualCatSelectionTests.run(), stylesOK = DualCatStyleTests.run(), geometryOK = DualCatGeometryTests.run()
+    exit(selectionOK && stylesOK && geometryOK ? 0 : 1)
+}
 if let i = args.firstIndex(of: "--gpuprobe"), args.count > i + 1 { SelfTest.gpuProbe(args[i + 1]); exit(0) }
 if args.contains("--fallbacktest") { exit(SelfTest.fallbackTest() ? 0 : 1) }
 if args.contains("--palettefallbacktest") { exit(SelfTest.paletteFallbackTest() ? 0 : 1) }
