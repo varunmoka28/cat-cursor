@@ -545,6 +545,8 @@ final class Follower {
         // Consume the moment even during cooldown, so the sound never comes late.
         if anim.act == .play, !playCued, anim.t >= anim.toy.soundAt { playCued = true; murmur(.play, rested) }
     }
+    }
+
     func jump(to p: CGPoint, pointer: CGPoint? = nil) {
         pos = p; last = pointer ?? p; trail = nil
         gestures = Gestures(); wish = nil; battery = nil; output = nil; workStart = nil
