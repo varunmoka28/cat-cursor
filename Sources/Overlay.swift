@@ -236,6 +236,8 @@ final class Overlay: NSObject {
     /// Napping costs next to nothing: drop the frame rate when little is happening. Extra acts are short and need every frame.
     static func rate(_ act: Act, idle: Double, still: Bool) -> Float {
         act == .sleep && idle > 45 ? 15 : (idle > 1.5 && still && act != .play && !act.extra ? 30 : 60)
+    }
+
     private func recordMouseMove(_ e: NSEvent) {
         guard let p = e.cgEvent?.location else { return }
         if let previous = lastMotionPoint {

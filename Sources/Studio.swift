@@ -200,9 +200,14 @@ struct Settings: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(L(Self.tabs[open].key)).font(.system(size: 15, weight: .bold)).padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
-                ScrollView { Group { if open == 5 { CursorSettings(model: model, preview: preview) } else if open == 6 { BreakSettings(model: model) } else { StyleEditor(model: model, tab: open) } }.padding(14) }.id(open)
+                ScrollView { settingsPane(open).padding(14) }.id(open)
             }.background(RoundedRectangle(cornerRadius: 16).fill(look.card))
         }
+    }
+    @ViewBuilder private func settingsPane(_ open: Int) -> some View {
+        if open == 5 { CursorSettings(model: model, preview: preview) }
+        else if open == 6 { BreakSettings(model: model) }
+        else { StyleEditor(model: model, tab: open) }
     }
 }
 
@@ -319,6 +324,8 @@ struct Motions: View {
                 }
             }.padding(16)
         }.font(.system(size: 12.5, weight: .medium)).frame(width: 340, height: 430).background(model.look.card).foregroundStyle(.black).preferredColorScheme(.light)
+    }
+}
 
 struct BreakSettings: View {
     @ObservedObject var model: Model
@@ -355,6 +362,9 @@ struct CursorSettings: View {
                 Text("\(model.locateDelay, specifier: "%.2f") s").monospacedDigit().frame(width: 42, alignment: .trailing)
             }
             HStack {
+                Spacer()
+                Button("Restore default") { model.locateDelay = Model.defaultLocateDelay }
+            }
             Divider()
             Tiles(label: L("toy.title"), look: model.look, tint: model.look.accent, items: Plaything.allCases.map { k in .init(id: k.rawValue, label: k.label, picture: Plaything.picture(k, 46), on: k == model.toy, pick: { model.toy = k }) }, across: 3)
             Text(L("toy.note")).font(.system(size: 11.5)).foregroundStyle(.black.opacity(0.65)).fixedSize(horizontal: false, vertical: true)

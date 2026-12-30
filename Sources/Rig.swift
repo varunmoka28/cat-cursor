@@ -48,7 +48,7 @@ struct RigFrame {
 
 func projectGround(_ x: Float, _ y: Float) -> V2 { V2(x, y * camS) }
 
-func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinner: Float, time: Float, shadow: Float = 1, evolution: Float = 0, tigerAnchor: V2? = nil, tigerHeading: Float? = nil, tigerRotation: Float = 0, tigerTurnRate: Float = 0, tigerFrame: TigerFrameSpec? = nil, tigerMirror: Float? = nil) -> RigFrame {
+func buildRig(_ pose: Pose, style s: Style, heading: Float, eyes: EyeMode, spinner: Float, time: Float, shadow: Float = 1, wind: Float = 0, evolution: Float = 0, tigerAnchor: V2? = nil, tigerHeading: Float? = nil, tigerRotation: Float = 0, tigerTurnRate: Float = 0, tigerFrame: TigerFrameSpec? = nil, tigerMirror: Float? = nil) -> RigFrame {
     var out = RigFrame()
     out.tigerPalette = s.tigerPalette
     let ch = cos(heading), sh = sin(heading)
