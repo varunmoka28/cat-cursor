@@ -5,7 +5,8 @@ final class Sounds {
     static let shared = Sounds()
     /// Cats have their own sound for these moves, and a choice of meows.
     static let cat: [Act] = [.purr, .fall, .drag, .loading, .stretch, .sleep, .wake], meows = ["kitten", "soft", "playful"]
-    static let names = ["tap", "tap2", "roll", "purr", "fall", "voice-cat"] + ["voice-centaur", "voice-dragon", "voice-duck", "voice-food", "voice-goat", "voice-husky", "voice-leopard", "voice-lion", "voice-loong", "voice-mouse", "voice-panda", "voice-penguin", "voice-phoenix", "voice-pig", "voice-redpanda", "voice-tiger", "voice-wolf", "stunt-beam", "stunt-burp", "stunt-charge", "stunt-draw", "stunt-fart", "stunt-plop", "stunt-slash", "stunt-smash", "stunt-sneeze", "stunt-strain", "stunt-thunder"] + Animal.allCases.filter { $0 != .cat }.map { "voice-\($0.rawValue)" }
+    static let extraNames: [String] = ["voice-centaur", "voice-dragon", "voice-duck", "voice-food", "voice-goat", "voice-husky", "voice-leopard", "voice-lion", "voice-loong", "voice-mouse", "voice-panda", "voice-penguin", "voice-phoenix", "voice-pig", "voice-redpanda", "voice-tiger", "voice-wolf", "stunt-beam", "stunt-burp", "stunt-charge", "stunt-draw", "stunt-fart", "stunt-plop", "stunt-slash", "stunt-smash", "stunt-sneeze", "stunt-strain", "stunt-thunder"]
+    static let names = ["tap", "tap2", "roll", "purr", "fall", "voice-cat"] + extraNames + Animal.allCases.filter { $0 != .cat }.map { "voice-\($0.rawValue)" }
         + cat.map { "cat-\($0.rawValue)" } + meows.map { "cat-meow-\($0)" } + Plaything.real.map { "cat-play-\($0.rawValue)" }
     /// The moves with a sound, and their texts in the settings.
     static let list: [(act: Act, text: String)] = [(.leftPaw, "audio.left"), (.rightPaw, "audio.right"), (.drag, "reacts.drag"), (.roll, "reacts.scroll"), (.meow, "audio.voice"), (.purr, "reacts.gentle"), (.fall, "reacts.hard"),
