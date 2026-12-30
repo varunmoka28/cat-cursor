@@ -270,25 +270,15 @@ final class Follower {
             runX = 0; dirX = 0; runStart = clock
             runY = 0; dirY = 0; runStartY = clock; reversals.removeAll()
         } else {
-            // Count reversals on both axes. The x-only detector sees only two
-            // turns per circle, which can miss the existing five-reversal
-            // threshold. Independent axis crossings keep straight shakes
-            // unchanged and make circular shakes enter the same state machine.
-            func accumulate(_ delta: CGFloat, _ direction: inout CGFloat, _ distance: inout CGFloat, _ started: inout Double) {
-                guard delta != 0 else { return }
-                if delta * direction < 0 {
-                    let runTime = clock - started
-                    if abs(distance) > 14, runTime < 0.6 {
-                        reversals.append((clock, Double(abs(distance)) / max(0.01, runTime)))
-                    }
-                    distance = 0; started = clock
+            // Horizontal-only shake reversals: circular motion belongs to chaseTail.
+            if dx != 0 {
+                if dx * dirX < 0 {
+                    if abs(runX) > 14, clock - runStart < 0.6 { reversals.append((clock, Double(abs(runX)) / max(0.01, clock - runStart))) }
+                    runX = 0; runStart = clock
                 }
-                if distance == 0 { started = clock - dt }
-                distance += delta; direction = delta
+                if runX == 0 { runStart = clock - dt }
+                runX += dx; dirX = dx
             }
-            accumulate(dx, &dirX, &runX, &runStart)
-            accumulate(dy, &dirY, &runY, &runStartY)
-        }
         reversals.removeAll { clock - $0.at > 1.3 }
 
         // Locate magnification follows the observable macOS rule: fast motion in
@@ -364,7 +354,7 @@ final class Follower {
             // The combined x/y detector gives a circle four crossings per
             // revolution. A 3 rev/s, 60 pt circle is already the fast class,
             // while a 1 rev/s, 120 pt circle stays in the purr class.
-            shake = v > 600 ? .fall : .purr
+            shake = v > 1100 ? .fall : .purr
             reversals.removeAll(); cooldown = 3
         }
 
@@ -570,5 +560,4 @@ final class Follower {
         anim.play(.idle, restart: true)
     }
 
-    func jump(to p: CGPoint) { pos = p; last = p }
 }

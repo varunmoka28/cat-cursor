@@ -552,8 +552,6 @@ enum SelfTest {
             }
             check("glides along while \(n)", stalls == 0 && busy == 100 && far < 260)
         }
-        f = fresh(); s = run(3.0, f) { t, _ in at(500 + 60 * CGFloat(cos(t * 2 * .pi)), 500 + 60 * CGFloat(sin(t * 2 * .pi))) }; check("slow circular shake purrs", s.contains(.purr) && !s.contains(.fall))
-        f = fresh(); s = run(3.0, f) { t, _ in at(500 + 60 * CGFloat(cos(t * 2 * .pi * 3)), 500 + 60 * CGFloat(sin(t * 2 * .pi * 3))) }; check("fast circular shake falls", s.contains(.fall) && !s.contains(.purr))
         f = fresh(); let gentleLocate = peakLocate(1.6, f) { t, _ in at(500 + 35 * CGFloat(sin(t * 2 * .pi * 3)), 500) }; check("gentle shake magnifies", gentleLocate > 1.05 && gentleLocate <= 2.05, "peak \(gentleLocate)")
         f = fresh(); let hardLocate = peakLocate(1.6, f) { t, _ in at(500 + 150 * CGFloat(sin(t * 2 * .pi * 4)), 500) }; check("hard shake magnifies", hardLocate > 1.05 && hardLocate <= 2.05, "peak \(hardLocate)")
         f = fresh(); _ = peakLocate(1.2, f) { t, _ in at(500 + 150 * t, 500) }; check("straight movement does not magnify", f.locateScale < 1.05, "scale \(f.locateScale)")
