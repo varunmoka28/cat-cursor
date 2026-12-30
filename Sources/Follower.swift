@@ -279,6 +279,7 @@ final class Follower {
                 if runX == 0 { runStart = clock - dt }
                 runX += dx; dirX = dx
             }
+        }
         reversals.removeAll { clock - $0.at > 1.3 }
 
         // Locate magnification follows the observable macOS rule: fast motion in
@@ -544,7 +545,6 @@ final class Follower {
         anim.step(Float(dt))
         // Consume the moment even during cooldown, so the sound never comes late.
         if anim.act == .play, !playCued, anim.t >= anim.toy.soundAt { playCued = true; murmur(.play, rested) }
-    }
     }
 
     func jump(to p: CGPoint, pointer: CGPoint? = nil) {
