@@ -15,7 +15,7 @@ enum SystemState {
     static func onBattery() -> Bool {
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let source = IOPSGetProvidingPowerSourceType(blob)?.takeUnretainedValue() else { return false }
-        return (source as String) == (kIOPSBatteryPower as String)
+        return (source as String) == "Battery Power"
     }
 
     /// Seconds since the last keyboard or mouse input, from IOHIDSystem.

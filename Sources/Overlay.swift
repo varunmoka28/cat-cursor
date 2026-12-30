@@ -317,7 +317,7 @@ final class Overlay: NSObject {
         let baseScale = max(0.001, k * follower.shrink)
         let livePawAnchor = V2(originU.x + Float(follower.pawOffset.x / baseScale),
                                originU.y + Float(follower.pawOffset.y / baseScale))
-        cat.render(follower.anim, model.current, evolution: Float(follower.evolutionProgress), pawAnchor: livePawAnchor, morphHeading: follower.evolutionHeading, tigerMirror: follower.tigerMirrorBlend, effects: !quietFullscreen)
+        cat.render(follower.anim, model.current, effects: !quietNow, evolution: Float(follower.evolutionProgress), pawAnchor: livePawAnchor, morphHeading: follower.evolutionHeading, tigerMirror: follower.tigerMirrorBlend)
         let q = k * follower.shrink
         if quietNow || autoPaused { if power.showing { power.hide() } } else { power.step(dt, model.current, follower, k: q, alpha: win.alphaValue) }
 
